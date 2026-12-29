@@ -1,0 +1,309 @@
+import { ArrowRight } from 'lucide-react';
+import type { MarketOverviewPayload, SectorScore } from '../types/market';
+import { getPctColorClass, getSentimentTone, SentimentGauge, SparklineChart } from './Charts';
+
+interface OverviewViewProps {
+  data: MarketOverviewPayload;
+  onSelectSector: (sector: SectorScore) => void;
+  onNavigate: (tab: 'overview' | 'sectors' | 'emotion' | 'report' | 'dingtalk') => void;
+}
+
+export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewProps) {
+  const { marketSentiment, limitStats, indices, indexSentiments, sectors, forecast } = data;
+  const topSectors = sectors.slice(0, 6);
+  const weakSectors = [...sectors].slice(-4).reverse();
+
+  return (
+    <div className="space-y-6">
+      {/* Row 1: Executive Sentiment Anchor + Market Breadth KPI Strip */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-3 flex justify-center lg:border-r lg:border-slate-100 lg:pr-6">
+            <SentimentGauge
+              score={marketSentiment.score}
+              level={marketSentiment.level}
+              label={marketSentiment.label}
+            />
+          </div>
+          <div className="lg:col-span-5 space-y-2.5">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span>{data.tradeDate} 收盘定调</span>
+              <span aria-hidden="true">·</span>
+              <span>{data.dataSource === 'fuyao_live' ? '扶摇实时接口' : '缓存收盘快照'}</span>
+            </div>
+            <h2 className="text-xl font-semibold tracking-tight text-slate-900">
+              {forecast.overallBias} · 建议总仓位 {forecast.recommendedPositionPct}
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">
+              {marketSentiment.summary} {marketSentiment.advice}
+            </p>
+            <div className="pt-1 flex flex-wrap items-center gap-4">
+              <button
+                type="button"
+                onClick={() => onNavigate('report')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F172A] underline underline-offset-4 hover:text-[#C81E1E] transition-colors cursor-pointer"
+              >
+                查看深度复盘与500字推送稿
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('emotion')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+              >
+                连板天梯与龙虎榜
+              </button>
+            </div>
+          </div>
+          <div className="lg:col-span-4 grid grid-cols-2 gap-x-6 gap-y-4 lg:border-l lg:border-slate-100 lg:pl-6">
+            <div>
+              <div className="text-xs text-slate-500">沪深两市成交额</div>
+              <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                {(data.totalTurnoverYi / 10000).toFixed(2)}万亿
+              </div>
+              <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                {Math.round(data.totalTurnoverYi)} 亿元
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">涨停 / 跌停家数</div>
+              <div className="text-xl font-mono font-semibold tabular-nums mt-0.5">
+                <span className="text-[#C81E1E]">{limitStats.limitUpCount}</span>
+                <span className="text-slate-300 mx-1">/</span>
+                <span className="text-[#0E7C5A]">{limitStats.limitDownCount}</span>
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                比值 {marketSentiment.upDownRatioLabel}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">封板率 / 炸板</div>
+              <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                {(limitStats.sealRate * 100).toFixed(1)}%
+              </div>
+              <div className="text-[11px] text-slate-400 tabular-nums">
+                炸板 {limitStats.limitBreakCount} 家 · 触板 {limitStats.touchedLimitUpCount} 家
+              </div>
+            </div>
+            <div>
+              <div className="text-xs text-slate-500">连板最高高度</div>
+              <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                {marketSentiment.maxBoardHeight} 板
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">
+                {data.ladder[0]?.highBoardNames.join('、') || '首板主导'}
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Row 2: 8 Core A-Share Indices Matrix with Individual Sentiment Scores */}
+      <section aria-labelledby="indices-heading">
+        <div className="flex items-center justify-between mb-3">
+          <h3 id="indices-heading" className="text-sm font-semibold text-slate-900">
+            核心指数行情与情绪打分
+          </h3>
+          <button
+            type="button"
+            onClick={() => onNavigate('emotion')}
+            className="text-xs font-medium text-slate-500 hover:text-slate-900 transition-colors cursor-pointer"
+          >
+            查看完整诊断
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          {indices.map((idx, i) => {
+            const sent = indexSentiments[i];
+            const tone = sent ? getSentimentTone(sent.level) : getSentimentTone('neutral');
+            const isUp = idx.pctChange >= 0;
+            return (
+              <article
+                key={idx.thscode}
+                className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between hover:border-slate-300 transition-colors"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-semibold text-slate-900">{idx.name}</div>
+                    <div className="text-[11px] font-mono text-slate-400">{idx.thscode}</div>
+                  </div>
+                  {sent && (
+                    <div className="text-right">
+                      <div className={`text-sm font-mono font-semibold tabular-nums ${tone.text}`}>
+                        {sent.score}分
+                      </div>
+                      <div className={`text-[11px] font-medium ${tone.text}`}>
+                        {sent.label}
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                <div className="mt-3 flex items-baseline justify-between gap-2">
+                  <div className={`text-xl font-mono font-semibold tabular-nums ${getPctColorClass(idx.pctChange)}`}>
+                    {idx.lastPrice.toFixed(2)}
+                  </div>
+                  <div className={`text-xs font-mono font-medium tabular-nums ${getPctColorClass(idx.pctChange)}`}>
+                    {isUp ? '+' : ''}
+                    {idx.pctChange.toFixed(2)}%
+                  </div>
+                </div>
+
+                <div className="mt-2">
+                  <SparklineChart data={idx.history} positive={isUp} height={36} />
+                </div>
+
+                <div className="mt-2.5 pt-2.5 border-t border-slate-100 flex items-center justify-between text-[11px] font-mono tabular-nums text-slate-500">
+                  <span>额 {idx.turnoverYi.toFixed(0)}亿</span>
+                  {sent && (
+                    <span>
+                      撑 {sent.support.toFixed(0)} / 压 {sent.resistance.toFixed(0)}
+                    </span>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Row 3: Sector Highlights & Tomorrow Forecast Split */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        {/* Sector Scoring Summary */}
+        <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">板块量化评分榜</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                基于动量、盘中承接、量能活跃度、涨停共振及龙虎榜资金五维合成
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('sectors')}
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              全部 {sectors.length} 个板块
+            </button>
+          </div>
+
+          <div className="overflow-x-auto mt-2">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-[11px] text-slate-400 border-b border-slate-100">
+                  <th className="py-2 text-left font-medium">板块名称</th>
+                  <th className="py-2 text-right font-medium">涨跌幅</th>
+                  <th className="py-2 text-right font-medium">成交额</th>
+                  <th className="py-2 text-right font-medium">量化评分</th>
+                  <th className="py-2 pl-3 text-left font-medium">定性</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {[...topSectors, ...weakSectors].map((sec) => (
+                  <tr
+                    key={sec.thscode}
+                    onClick={() => onSelectSector(sec)}
+                    className="hover:bg-slate-50 transition-colors cursor-pointer"
+                  >
+                    <td className="py-2.5 pr-2 font-medium text-slate-900 whitespace-nowrap">
+                      {sec.name}
+                    </td>
+                    <td className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(sec.pctChange)}`}>
+                      {sec.pctChange >= 0 ? '+' : ''}
+                      {sec.pctChange.toFixed(2)}%
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      {sec.turnoverYi.toFixed(0)}亿
+                    </td>
+                    <td className="py-2.5 px-2 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                      {sec.score}
+                    </td>
+                    <td className="py-2.5 pl-3 text-xs whitespace-nowrap">
+                      <span
+                        className={
+                          sec.category === 'strong_main'
+                            ? 'text-[#C81E1E] font-medium'
+                            : sec.category === 'risk_avoid'
+                              ? 'text-[#0E7C5A] font-medium'
+                              : 'text-slate-600'
+                        }
+                      >
+                        {sec.categoryLabel}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Tomorrow Scenario Probabilities */}
+        <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">明日行情情景推演</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  核心判断：{forecast.overallBias}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('report')}
+                className="text-xs font-medium text-slate-600 hover:text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                详细预测
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-4">
+              {forecast.scenarios.map((sc) => {
+                const barColor =
+                  sc.tone === 'bull'
+                    ? 'bg-[#C81E1E]'
+                    : sc.tone === 'bear'
+                      ? 'bg-[#0E7C5A]'
+                      : 'bg-[#64748B]';
+                const textColor =
+                  sc.tone === 'bull'
+                    ? 'text-[#C81E1E]'
+                    : sc.tone === 'bear'
+                      ? 'text-[#0E7C5A]'
+                      : 'text-slate-700';
+                return (
+                  <div key={sc.name}>
+                    <div className="flex items-center justify-between text-sm mb-1">
+                      <span className={`font-medium ${textColor}`}>{sc.name}</span>
+                      <span className="font-mono font-semibold tabular-nums text-slate-900">
+                        {sc.probability}%
+                      </span>
+                    </div>
+                    <div className="h-2 bg-slate-100 rounded-xs overflow-hidden mb-1.5">
+                      <div className={`h-full ${barColor}`} style={{ width: `${sc.probability}%` }} />
+                    </div>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      条件：{sc.trigger}。策略：{sc.strategy}。
+                    </p>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="mt-5 pt-4 border-t border-slate-100">
+            <div className="text-xs font-medium text-slate-700 mb-2">明日开盘重点观察</div>
+            <ul className="space-y-1.5 text-xs text-slate-600 leading-relaxed">
+              {forecast.watchPoints.map((pt, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="font-mono text-slate-400 shrink-0">0{i + 1}.</span>
+                  <span>{pt}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

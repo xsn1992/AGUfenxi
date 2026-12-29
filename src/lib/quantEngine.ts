@@ -1,0 +1,751 @@
+import type {
+  DeepAnalysisReport,
+  DragonTigerStock,
+  HotStock,
+  IndexRaw,
+  IndexSentimentScore,
+  LimitLadderDay,
+  LimitUpStock,
+  MarketLimitStats,
+  MarketOverviewPayload,
+  MarketSentimentOverall,
+  SectorCategory,
+  SectorFocusStock,
+  SectorRaw,
+  SectorScore,
+  SentimentLevel,
+  TomorrowForecast,
+} from '../types/market';
+
+export function clamp(value: number, min: number, max: number): number {
+  if (!Number.isFinite(value)) return min;
+  return Math.max(min, Math.min(max, value));
+}
+
+export function round(value: number, digits = 2): number {
+  const factor = 10 ** digits;
+  return Math.round(value * factor) / factor;
+}
+
+export function classifySentiment(score: number): {
+  level: SentimentLevel;
+  label: string;
+  advice: string;
+} {
+  const s = clamp(score, 0, 100);
+  if (s < 25) {
+    return {
+      level: 'ice_extreme',
+      label: '极度冰点',
+      advice: '连板亏钱效应极端释放，严禁盲目接力高位，等待次日分歧转一致信号试错首板或超跌核心。',
+    };
+  }
+  if (s < 42) {
+    return {
+      level: 'ice',
+      label: '冰点偏冷',
+      advice: '市场处于退潮防守区间，控制总仓位在三成以内，关注低位新题材发酵与放量承接的红盘抗跌方向。',
+    };
+  }
+  if (s < 62) {
+    return {
+      level: 'neutral',
+      label: '中性震荡',
+      advice: '指数与短线呈现结构性分化，宜围绕核心主线低吸高抛，控制追高频率，仓位维持四至五成。',
+    };
+  }
+  if (s < 78) {
+    return {
+      level: 'warm',
+      label: '偏暖活跃',
+      advice: '接力与主线趋势共振良好，可积极围绕前排强势板块做去弱留强，仓位提升至六至七成。',
+    };
+  }
+  return {
+    level: 'overheated',
+    label: '过热警惕',
+    advice: '短期情绪一致度偏高，次日易出现分歧兑现；避免午后情绪高潮追涨，关注前排分批兑现。',
+  };
+}
+
+export function computeSimpleMA(closes: number[], period: number): number | null {
+  if (closes.length < period || period <= 0) return null;
+  const slice = closes.slice(-period);
+  const sum = slice.reduce((acc, v) => acc + v, 0);
+  return sum / period;
+}
+
+export function computeIntradayPosition(open: number, high: number, low: number, close: number): number {
+  const range = high - low;
+  if (!Number.isFinite(range) || range <= 0.0001) {
+    return close >= open ? 0.5 : 0.4;
+  }
+  return clamp((close - low) / range, 0, 1);
+}
+
+export function computeIndexPivot(index: IndexRaw): { support: number; resistance: number } {
+  const pivot = (index.highPrice + index.lowPrice + index.lastPrice) / 3;
+  const rawR1 = 2 * pivot - index.lowPrice;
+  const rawS1 = 2 * pivot - index.highPrice;
+  // Ensure realistic band even on ultra-narrow trading days
+  const minBand = index.lastPrice * 0.006;
+  const resistance = Math.max(rawR1, index.lastPrice + minBand);
+  const support = Math.min(rawS1, index.lastPrice - minBand);
+  return {
+    support: round(support, 2),
+    resistance: round(resistance, 2),
+  };
+}
+
+export function getMaxBoardHeight(ladder: LimitLadderDay[], stats: MarketLimitStats): number {
+  const today = ladder[0];
+  let maxH = 0;
+  if (today) {
+    if (today.sevenOver > 0) maxH = Math.max(maxH, 7);
+    else if (today.sixBoard > 0) maxH = Math.max(maxH, 6);
+    else if (today.fiveBoard > 0) maxH = Math.max(maxH, 5);
+    else if (today.fourBoard > 0) maxH = Math.max(maxH, 4);
+    else if (today.threeBoard > 0) maxH = Math.max(maxH, 3);
+    else if (today.twoBoard > 0) maxH = Math.max(maxH, 2);
+  }
+  for (const b of stats.exactBoards) {
+    if (b.stockCount > 0) maxH = Math.max(maxH, b.boardNum);
+  }
+  if (maxH === 0 && stats.limitUpCount > 0) maxH = 1;
+  return maxH;
+}
+
+export function scoreIndexSentiment(
+  index: IndexRaw,
+  stats: MarketLimitStats,
+  maxBoardHeight: number
+): IndexSentimentScore {
+  const intradayPos = computeIntradayPosition(
+    index.openPrice,
+    index.highPrice,
+    index.lowPrice,
+    index.lastPrice
+  );
+
+  const closes = index.history.map((h) => h.close);
+  if (closes.length === 0 || closes[closes.length - 1] !== index.lastPrice) {
+    closes.push(index.lastPrice);
+  }
+  const ma5 = computeSimpleMA(closes, 5);
+  const ma20 = computeSimpleMA(closes, 20);
+  const ma5BiasPct = ma5 ? round(((index.lastPrice - ma5) / ma5) * 100, 2) : null;
+  const ma20BiasPct = ma20 ? round(((index.lastPrice - ma20) / ma20) * 100, 2) : null;
+
+  // 1) Daily pct momentum (base 22, +/- scaled)
+  const pctScore = clamp(22 + index.pctChange * 8.5, 0, 44);
+  // 2) Intraday close position (0..18)
+  const posScore = intradayPos * 18;
+  // 3) Moving average trend bias (0..18, neutral 9)
+  let maScore = 9;
+  if (ma5BiasPct !== null) maScore += clamp(ma5BiasPct * 2.2, -5, 5);
+  if (ma20BiasPct !== null) maScore += clamp(ma20BiasPct * 1.1, -4, 4);
+  // 4) Market short-term breadth modifier (0..20)
+  const sealComponent = clamp(stats.sealRate * 10, 0, 10);
+  const luTotal = Math.max(1, stats.limitUpCount + stats.limitDownCount);
+  const luRatioComponent = (stats.limitUpCount / luTotal) * 6;
+  const heightComponent = clamp((maxBoardHeight / 6) * 4, 0, 4);
+
+  const totalScore = Math.round(clamp(pctScore + posScore + maScore + sealComponent + luRatioComponent + heightComponent, 5, 98));
+  const { level, label } = classifySentiment(totalScore);
+  const { support, resistance } = computeIndexPivot(index);
+
+  const parts: string[] = [];
+  if (index.pctChange >= 0.8) parts.push(`日内强势上行 ${index.pctChange.toFixed(2)}%`);
+  else if (index.pctChange <= -0.8) parts.push(`日内承压回调 ${index.pctChange.toFixed(2)}%`);
+  else parts.push(`日内窄幅波动 ${index.pctChange >= 0 ? '+' : ''}${index.pctChange.toFixed(2)}%`);
+
+  if (intradayPos >= 0.65) parts.push('尾盘收于日内高位，承接较强');
+  else if (intradayPos <= 0.35) parts.push('收于日内低位区间，抛压尚待消化');
+  else parts.push('收盘位于振幅中枢附近');
+
+  if (ma5BiasPct !== null) {
+    parts.push(
+      ma5BiasPct >= 0
+        ? `站稳5日线(+${ma5BiasPct.toFixed(2)}%)`
+        : `位于5日线下方(${ma5BiasPct.toFixed(2)}%)`
+    );
+  }
+
+  return {
+    thscode: index.thscode,
+    name: index.name,
+    shortName: index.shortName,
+    score: totalScore,
+    level,
+    label,
+    intradayPos: round(intradayPos, 2),
+    ma5BiasPct,
+    ma20BiasPct,
+    diagnosis: parts.join('，') + '。',
+    support,
+    resistance,
+  };
+}
+
+export function scoreMarketSentiment(
+  indexSentiments: IndexSentimentScore[],
+  stats: MarketLimitStats,
+  ladder: LimitLadderDay[],
+  totalTurnoverYi: number
+): MarketSentimentOverall {
+  const maxBoardHeight = getMaxBoardHeight(ladder, stats);
+  const avgIndexScore =
+    indexSentiments.length > 0
+      ? indexSentiments.reduce((acc, s) => acc + s.score, 0) / indexSentiments.length
+      : 50;
+
+  // Component 1: Seal rate (0..100)
+  const sealScore = Math.round(clamp(stats.sealRate * 100, 0, 100));
+  // Component 2: Limit up vs limit down balance (0..100)
+  const totalBoards = Math.max(1, stats.limitUpCount + stats.limitDownCount);
+  const breadthScore = Math.round(clamp((stats.limitUpCount / totalBoards) * 100, 0, 100));
+  // Component 3: Relay height score (height 3=45, 5=75, 7=100)
+  const heightScore = Math.round(clamp((maxBoardHeight / 7) * 100, 10, 100));
+  // Component 4: Liquidity score (10000亿 -> 60, 15000亿 -> 80, 20000亿 -> 95)
+  const liquidityScore = Math.round(clamp(20 + (totalTurnoverYi / 20000) * 75, 15, 98));
+
+  const composite = Math.round(
+    clamp(
+      avgIndexScore * 0.3 +
+        sealScore * 0.25 +
+        breadthScore * 0.25 +
+        heightScore * 0.12 +
+        liquidityScore * 0.08,
+      5,
+      98
+    )
+  );
+
+  const { level, label, advice } = classifySentiment(composite);
+  const ratioLabel =
+    stats.limitDownCount > 0
+      ? `${stats.limitUpCount} : ${stats.limitDownCount} (${round(stats.limitUpCount / stats.limitDownCount, 2)}倍)`
+      : `${stats.limitUpCount} : 0`;
+
+  const prevLadder = ladder[1];
+  const prevMaxH = prevLadder
+    ? prevLadder.sevenOver > 0
+      ? 7
+      : prevLadder.sixBoard > 0
+        ? 6
+        : prevLadder.fiveBoard > 0
+          ? 5
+          : prevLadder.fourBoard > 0
+            ? 4
+            : prevLadder.threeBoard > 0
+              ? 3
+              : 2
+    : maxBoardHeight;
+
+  const heightDelta =
+    maxBoardHeight < prevMaxH
+      ? `较前日 ${prevMaxH} 板有所回落`
+      : maxBoardHeight > prevMaxH
+        ? `较前日 ${prevMaxH} 板拓开空间`
+        : `与前日 ${prevMaxH} 板持平`;
+
+  const summary = `全市场情绪得分 ${composite} 分（${label}）。两市涨停 ${stats.limitUpCount} 家、跌停 ${stats.limitDownCount} 家、炸板 ${stats.limitBreakCount} 家，封板率 ${(stats.sealRate * 100).toFixed(1)}%，连板最高高度 ${maxBoardHeight} 板（${heightDelta}）。`;
+
+  return {
+    score: composite,
+    level,
+    label,
+    summary,
+    advice,
+    maxBoardHeight,
+    upDownRatioLabel: ratioLabel,
+    components: [
+      { label: '指数趋势', score: Math.round(avgIndexScore), detail: '八大核心指数动量与日内承接均值' },
+      { label: '封板强度', score: sealScore, detail: `封板率 ${(stats.sealRate * 100).toFixed(1)}% · 炸板 ${stats.limitBreakCount} 家` },
+      { label: '涨跌停比', score: breadthScore, detail: `涨停 ${stats.limitUpCount} 家 vs 跌停 ${stats.limitDownCount} 家` },
+      { label: '连板高度', score: heightScore, detail: `最高 ${maxBoardHeight} 板 · ${heightDelta}` },
+      { label: '量能支撑', score: liquidityScore, detail: `核心指数合计成交约 ${Math.round(totalTurnoverYi)} 亿` },
+    ],
+  };
+}
+
+// Semantic keyword bridge to connect THS industry sector names with limit-up reasons & dragon-tiger concepts
+const SECTOR_KEYWORDS: Record<string, string[]> = {
+  通信设备: ['通信', '光纤', '光模块', 'CPO', '算力', '5G', '6G', '卫星'],
+  军工装备: ['军工', '航空', '航天', '商业航天', '卫星', '雷达', '低空', '国防'],
+  军工电子: ['军工', '航空', '航天', '雷达', '北斗', '国防'],
+  港口航运: ['航运', '港口', '集运', '海运', '物流', '船'],
+  半导体: ['半导体', '芯片', '存储', '光刻', '封装', '晶圆', '碳化硅', '国产替代'],
+  电子化学品: ['光刻', '电子布', '电子化学', '半导体材料', 'PCB', '覆铜板'],
+  元件: ['PCB', '电容', '电感', '电极箔', '电子元件'],
+  光学光电子: ['光学', '显示', '面板', 'LED', '光纤', '激光'],
+  消费电子: ['消费电子', '苹果', '华为', '手机', 'AI终端', '耳机'],
+  计算机设备: ['算力', '服务器', '信创', 'AI', '网络安全', '计算机'],
+  计算机应用: ['AI', '软件', '大模型', '网络安全', '数据要素', '信创', '数字货币', '云'],
+  电力: ['电力', '核电', '风电', '光伏', '水电', '特高压', '绿电', '核聚变'],
+  电网设备: ['电网', '特高压', '变压器', '智能电网', '充电桩'],
+  电池: ['锂电', '电解液', '固态电池', '储能', '电池', '碳酸锂'],
+  化学原料: ['化工', '氯碱', '纯碱', '碳酸酯', '氟化工'],
+  化学制品: ['化工', '染料', '中间体', '农药', '精细化工', '钛白粉'],
+  钢铁: ['钢铁', '特钢', '不锈钢'],
+  小金属: ['小金属', '稀土', '钨', '钼', '锑', '锂', '钴', '铀'],
+  贵金属: ['黄金', '贵金属', '白银', '金矿'],
+  工业金属: ['铜', '铝', '锌', '铅', '有色'],
+  油气开采及服务: ['油气', '石油', '天然气', '油服', '页岩气'],
+  煤炭开采加工: ['煤炭', '焦煤', '动力煤'],
+  种植业与林业: ['农业', '种业', '粮食', '转基因', '林业'],
+  养殖业: ['养殖', '生猪', '水产', '海洋', '鸡'],
+  农产品加工: ['农产品', '粮油', '预制菜', '饲料'],
+  医药商业: ['医药商业', '药店', '流通', '医药'],
+  化学制药: ['制药', '创新药', '原料药', '医药'],
+  中药: ['中药', '医药', '中医'],
+  生物制品: ['生物', '疫苗', '创新药', '蛋白'],
+  汽车整车: ['整车', '汽车', '新能源车', '自动驾驶'],
+  汽车零部件: ['汽车零部件', '汽配', '压铸', '底盘', '特斯拉', '一体化压铸'],
+  房地产: ['房地产', '地产', '楼市', '物业'],
+  教育: ['教育', '职业教育', 'AI教育', '培训'],
+  非金属材料: ['玻璃', '碳纤维', '金刚石', '新材料', '石材', '非金属'],
+  银行: ['银行', '高股息', '红利'],
+  证券: ['证券', '券商', '金融'],
+  保险: ['保险', '险资'],
+  旅游及酒店: ['旅游', '酒店', '景区', '免税'],
+  零售: ['零售', '商超', '百货', '电商'],
+  食品加工制造: ['食品', '零食', '乳业', '预制菜'],
+  白酒: ['白酒', '酿酒', '酒'],
+  传媒: ['传媒', '游戏', '短剧', '影视', 'IP'],
+  文化传媒: ['传媒', '游戏', '短剧', '影视', 'IP'],
+};
+
+function matchesSector(sectorName: string, text: string): boolean {
+  if (!text) return false;
+  if (text.includes(sectorName.replace(/及.*|制造|加工|设备|服务/g, '').trim())) return true;
+  const kws = SECTOR_KEYWORDS[sectorName] || [];
+  return kws.some((kw) => kw.length >= 2 && text.includes(kw));
+}
+
+export function scoreSectors(
+  sectors: SectorRaw[],
+  limitUpPool: LimitUpStock[],
+  dragonTigerList: DragonTigerStock[],
+  hotStocks: HotStock[]
+): SectorScore[] {
+  if (sectors.length === 0) return [];
+  const maxTurnover = Math.max(...sectors.map((s) => s.turnoverYi), 1);
+
+  return sectors
+    .map((sec) => {
+      // 1) Momentum (0..25): pctChange -3% -> 0, 0% -> 12.5, +3% -> 25
+      const momentum = round(clamp(12.5 + sec.pctChange * 4.1, 0, 25), 1);
+
+      // 2) Intraday support / close position (0..20)
+      const intradayPos = computeIntradayPosition(
+        sec.openPrice,
+        sec.highPrice,
+        sec.lowPrice,
+        sec.lastPrice
+      );
+      const support = round(intradayPos * 20, 1);
+
+      // 3) Liquidity activity (0..20): log-scaled turnover so mid-cap sectors aren't crushed
+      const liquidity = round(
+        clamp((Math.log10(Math.max(sec.turnoverYi, 1) + 1) / Math.log10(maxTurnover + 1)) * 20, 2, 20),
+        1
+      );
+
+      // 4) Catalyst resonance from limit-up pool (0..20)
+      const matchedLU = limitUpPool.filter((st) => matchesSector(sec.name, st.reason));
+      const catalyst = round(clamp(matchedLU.length * 5.2 + (sec.pctChange > 0.5 ? 2 : 0), 0, 20), 1);
+
+      // 5) Capital resonance from dragon-tiger list (0..15)
+      const matchedLHB = dragonTigerList.filter((st) =>
+        matchesSector(sec.name, [...st.concepts, st.limitReason || ''].join(' '))
+      );
+      const lhbNetWan = matchedLHB.reduce((acc, st) => acc + st.netValueWan, 0);
+      const capitalBase = matchedLHB.length > 0 ? 8.0 : 6.5;
+      const capital = round(clamp(capitalBase + clamp(lhbNetWan / 25000, -1, 1) * 5.5, 1.5, 15), 1);
+
+      const score = Math.round(clamp(momentum + support + liquidity + catalyst + capital, 5, 99));
+
+      let category: SectorCategory = 'active_rotation';
+      let categoryLabel = '震荡活跃';
+      if (score >= 60 && sec.pctChange >= 0.5) {
+        category = 'strong_main';
+        categoryLabel = '强势主线';
+      } else if (score < 42 || sec.pctChange <= -1.2) {
+        category = 'risk_avoid';
+        categoryLabel = '风险回避';
+      } else if (intradayPos >= 0.6 && sec.pctChange >= -0.4 && sec.pctChange < 0.8) {
+        category = 'defensive_dip';
+        categoryLabel = '防御低吸';
+      }
+
+      // Build focus stocks from matched limit-up, hot, and dragon-tiger stocks
+      const focusStocks: SectorFocusStock[] = [];
+      const seenCodes = new Set<string>();
+      for (const st of matchedLU.slice(0, 3)) {
+        if (seenCodes.has(st.thscode)) continue;
+        seenCodes.add(st.thscode);
+        focusStocks.push({
+          thscode: st.thscode,
+          name: st.name,
+          tag: st.continueText || `${st.continueDays}板`,
+          metric: `封单 ${Math.round(st.sealMoneyWan)} 万`,
+          reason: st.reason,
+        });
+      }
+      for (const st of matchedLHB) {
+        if (focusStocks.length >= 4 || seenCodes.has(st.thscode)) continue;
+        seenCodes.add(st.thscode);
+        focusStocks.push({
+          thscode: st.thscode,
+          name: st.name,
+          tag: st.netValueWan >= 0 ? '龙虎榜净买' : '龙虎榜分歧',
+          metric: `${st.netValueWan >= 0 ? '+' : ''}${Math.round(st.netValueWan)} 万`,
+          reason: st.limitReason || st.concepts.slice(0, 2).join(' + '),
+        });
+      }
+      for (const h of hotStocks) {
+        if (focusStocks.length >= 4 || seenCodes.has(h.thscode)) continue;
+        if (matchedLHB.some((l) => l.thscode === h.thscode) || matchedLU.some((u) => u.thscode === h.thscode)) {
+          continue;
+        }
+      }
+
+      // Explain WHY this score was generated
+      const reasons: string[] = [];
+      reasons.push(
+        `收盘 ${sec.pctChange >= 0 ? '+' : ''}${sec.pctChange.toFixed(2)}%（动量分 ${momentum}/25）`
+      );
+      reasons.push(
+        intradayPos >= 0.65
+          ? `收盘处于日内 ${(intradayPos * 100).toFixed(0)}% 高分位，资金承接扎扎实实`
+          : intradayPos <= 0.35
+            ? `收盘处于日内 ${(intradayPos * 100).toFixed(0)}% 低分位，冲高回落或抛压较重`
+            : `收盘处于振幅 ${(intradayPos * 100).toFixed(0)}% 中位`
+      );
+      if (sec.turnoverYi >= 150) {
+        reasons.push(`成交额达 ${sec.turnoverYi.toFixed(1)} 亿，机构/主力容积充足`);
+      } else {
+        reasons.push(`成交额 ${sec.turnoverYi.toFixed(1)} 亿，属中小体量弹性方向`);
+      }
+      if (matchedLU.length > 0) {
+        reasons.push(`涨停池共振 ${matchedLU.length} 只（代表：${matchedLU[0].name}）`);
+      }
+      if (matchedLHB.length > 0) {
+        reasons.push(
+          `龙虎榜净额 ${lhbNetWan >= 0 ? '+' : ''}${Math.round(lhbNetWan)} 万`
+        );
+      }
+
+      return {
+        thscode: sec.thscode,
+        name: sec.name,
+        lastPrice: sec.lastPrice,
+        pctChange: round(sec.pctChange, 2),
+        turnoverYi: round(sec.turnoverYi, 1),
+        score,
+        category,
+        categoryLabel,
+        factors: { momentum, support, liquidity, catalyst, capital },
+        limitUpMatches: matchedLU.length,
+        lhbNetWan: Math.round(lhbNetWan),
+        reasoning: reasons.join('；') + '。',
+        focusStocks,
+      };
+    })
+    .sort((a, b) => b.score - a.score || b.pctChange - a.pctChange);
+}
+
+export function buildTomorrowForecast(
+  indices: IndexRaw[],
+  marketSentiment: MarketSentimentOverall,
+  sectors: SectorScore[],
+  stats: MarketLimitStats
+): TomorrowForecast {
+  const s = marketSentiment.score;
+  let bullProb = 25;
+  let neutralProb = 50;
+  let bearProb = 25;
+  let overallBias: TomorrowForecast['overallBias'] = '震荡轮动';
+  let recommendedPositionPct = '40% - 50%';
+
+  if (s >= 72) {
+    bullProb = 35;
+    neutralProb = 40;
+    bearProb = 25;
+    overallBias = '偏多试错';
+    recommendedPositionPct = '50% - 65%';
+  } else if (s >= 58) {
+    bullProb = 35;
+    neutralProb = 45;
+    bearProb = 20;
+    overallBias = '偏多试错';
+    recommendedPositionPct = '55% - 70%';
+  } else if (s <= 35) {
+    bullProb = 20;
+    neutralProb = 35;
+    bearProb = 45;
+    overallBias = '防守控仓';
+    recommendedPositionPct = '20% - 35%';
+  } else if (s <= 48) {
+    bullProb = 25;
+    neutralProb = 45;
+    bearProb = 30;
+    overallBias = '震荡轮动';
+    recommendedPositionPct = '30% - 45%';
+  }
+
+  const keyTargets = ['000001.SH', '399006.SZ', '000688.SH', '000300.SH'];
+  const keyLevels = indices
+    .filter((i) => keyTargets.includes(i.thscode))
+    .map((idx) => {
+      const { support, resistance } = computeIndexPivot(idx);
+      return {
+        thscode: idx.thscode,
+        name: idx.shortName,
+        close: round(idx.lastPrice, 2),
+        support,
+        resistance,
+        pivotNote:
+          idx.pctChange >= 0
+            ? `关注能否放量突破 ${resistance}，下方防守 ${support}`
+            : `先看早盘对 ${support} 的承接，反抽阻力 ${resistance}`,
+      };
+    });
+
+  const topNames = sectors.slice(0, 3).map((x) => x.name).join('、');
+  const weakNames = sectors.slice(-2).map((x) => x.name).join('、');
+
+  const coreView = `当前全市场情绪评分 ${s} 分（${marketSentiment.label}），封板率 ${(stats.sealRate * 100).toFixed(1)}%，涨跌停比 ${stats.limitUpCount}:${stats.limitDownCount}。预计明日大概率维持「${overallBias}」格局，主线聚焦 ${topNames} 等高分方向，规避 ${weakNames} 等弱势补跌方向。`;
+
+  return {
+    overallBias,
+    recommendedPositionPct,
+    coreView,
+    scenarios: [
+      {
+        name: '高开强攻',
+        probability: bullProb,
+        trigger: `早盘半小时放量超前日 15%，且 ${sectors[0]?.name || '领涨主线'} 出现前排一字加强`,
+        strategy: '顺势锁定核心前排分歧回封机会，切忌盲目跟风后排杂毛',
+        tone: 'bull',
+      },
+      {
+        name: '震荡轮动',
+        probability: neutralProb,
+        trigger: '两市量能维持平稳，权重指数护盘、题材板块高低切换',
+        strategy: `围绕 ${topNames} 做均线低吸与 T+0，高潮脉冲兑现`,
+        tone: 'neutral',
+      },
+      {
+        name: '低开探底',
+        probability: bearProb,
+        trigger: `跌停家数开盘迅速扩容超 ${Math.max(25, Math.round(stats.limitDownCount * 0.6))} 家或封板率跌破 60%`,
+        strategy: '优先收缩高位亏损头寸，等待恐慌盘出清与冰点拐点信号',
+        tone: 'bear',
+      },
+    ],
+    keyLevels,
+    watchPoints: [
+      `竞价阶段盯紧连板高标（当前最高 ${marketSentiment.maxBoardHeight} 板）溢价率及核按钮家数。`,
+      `观察前一日跌停股是否出现大面积撬板修复，确认短线亏钱效应是否收敛。`,
+      `量能门槛：若沪深两市午盘前成交额显著萎缩，避免对日内脉冲板块追涨。`,
+    ],
+  };
+}
+
+export function buildBriefArticle500(payload: MarketOverviewPayload): string {
+  const sh = payload.indices.find((i) => i.thscode === '000001.SH');
+  const cyb = payload.indices.find((i) => i.thscode === '399006.SZ');
+  const kc = payload.indices.find((i) => i.thscode === '000688.SH');
+  const top3 = payload.sectors.slice(0, 3);
+  const bottom2 = payload.sectors.slice(-2);
+  const focusStockNames = top3
+    .flatMap((s) => s.focusStocks.map((f) => f.name))
+    .slice(0, 4)
+    .join('、');
+
+  const lines = [
+    `【${payload.tradeDate} A股收盘量化简报】`,
+    `今日大盘呈现结构分化，上证指数报${sh?.lastPrice.toFixed(2) ?? '-'}点（${(sh?.pctChange ?? 0) >= 0 ? '+' : ''}${sh?.pctChange.toFixed(2) ?? '0'}%），创业板指报${cyb?.lastPrice.toFixed(2) ?? '-'}点（${(cyb?.pctChange ?? 0) >= 0 ? '+' : ''}${cyb?.pctChange.toFixed(2) ?? '0'}%），科创50报${kc?.lastPrice.toFixed(2) ?? '-'}点（${(kc?.pctChange ?? 0) >= 0 ? '+' : ''}${kc?.pctChange.toFixed(2) ?? '0'}%），核心指数合计成交约${Math.round(payload.totalTurnoverYi)}亿元。`,
+    `情绪面方面，综合情绪评分${payload.marketSentiment.score}分，处于「${payload.marketSentiment.label}」区间。全市场涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家、炸板${payload.limitStats.limitBreakCount}家，封板率${(payload.limitStats.sealRate * 100).toFixed(1)}%，连板最高高度${payload.marketSentiment.maxBoardHeight}板。短线资金在高低切换中仍保留一定接力意愿，但尾盘分歧与跌停家数提醒市场尚未完全脱离弱势筛选。`,
+    `板块评分居前方向为：${top3.map((s) => `${s.name}(${s.score}分/${s.pctChange >= 0 ? '+' : ''}${s.pctChange.toFixed(2)}%)`).join('、')}，主要受益于盘中承接扎实与涨停催化共振；弱势回避方向集中在${bottom2.map((s) => `${s.name}(${s.score}分/${s.pctChange.toFixed(2)}%)`).join('、')}。个股关注锚点：${focusStockNames || '前排连板与机构净买核心'}。`,
+    `明日展望：模型判断倾向「${payload.forecast.overallBias}」，建议总仓位控制在${payload.forecast.recommendedPositionPct}。操作上聚焦主线分歧低吸，严控高位后排追涨，上证核心支撑${payload.forecast.keyLevels[0]?.support ?? '-'}、阻力${payload.forecast.keyLevels[0]?.resistance ?? '-'}。若早盘高标溢价良好且跌停收敛，可适度积极试错；反之继续以防守为主。`,
+    `（量化模型自动生成，仅供参考，不构成投资建议。）`,
+  ];
+
+  return lines.join('\n\n');
+}
+
+export function buildDingTalkMarkdown(title: string, payload: MarketOverviewPayload, article: string): string {
+  const top3 = payload.sectors.slice(0, 3);
+  const weak2 = payload.sectors.slice(-2);
+  const idxLines = payload.indexSentiments
+    .slice(0, 4)
+    .map((s) => {
+      const raw = payload.indices.find((i) => i.thscode === s.thscode);
+      return `> - **${s.shortName}**：${raw ? `${raw.lastPrice.toFixed(2)} (${raw.pctChange >= 0 ? '+' : ''}${raw.pctChange.toFixed(2)}%)` : '-'} ｜ 情绪 **${s.score}**（${s.label}）`;
+    })
+    .join('\n');
+
+  return [
+    `### ${title}`,
+    `> **交易日**：${payload.tradeDate} ｜ **综合情绪**：${payload.marketSentiment.score} 分（${payload.marketSentiment.label}）`,
+    `> **宽度数据**：涨停 ${payload.limitStats.limitUpCount} / 跌停 ${payload.limitStats.limitDownCount} / 炸板 ${payload.limitStats.limitBreakCount} ｜ 封板率 ${(payload.limitStats.sealRate * 100).toFixed(1)}%`,
+    '',
+    '#### 核心指数情绪',
+    idxLines,
+    '',
+    '#### 板块量化评分',
+    `- **关注主线**：${top3.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
+    `- **注意回避**：${weak2.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
+    '',
+    '#### 精炼复盘（约500字）',
+    article,
+    '',
+    `#### 明日策略锚点`,
+    `- **研判倾向**：${payload.forecast.overallBias} ｜ **建议仓位**：${payload.forecast.recommendedPositionPct}`,
+    `- **触发条件**：${payload.forecast.scenarios[0]?.name}(${payload.forecast.scenarios[0]?.probability}%) / ${payload.forecast.scenarios[1]?.name}(${payload.forecast.scenarios[1]?.probability}%) / ${payload.forecast.scenarios[2]?.name}(${payload.forecast.scenarios[2]?.probability}%)`,
+  ].join('\n');
+}
+
+export function buildDefaultAnalysisReport(payload: MarketOverviewPayload): DeepAnalysisReport {
+  const article = buildBriefArticle500(payload);
+  const top5 = payload.sectors.slice(0, 5);
+  const bottom3 = payload.sectors.slice(-3);
+  const title = `${payload.tradeDate} A股收评 · ${payload.marketSentiment.label}`;
+
+  return {
+    id: `rpt-${payload.tradeDate}-rule`,
+    tradeDate: payload.tradeDate,
+    createdAt: payload.updatedAt,
+    generatedBy: 'quant_rule',
+    headline: title,
+    executiveSummary: `${payload.marketSentiment.summary} ${payload.forecast.coreView}`,
+    marketDepthAnalysis: [
+      `指数层面：上证与创业板分化显现，${payload.indexSentiments[0]?.shortName}${payload.indexSentiments[0]?.diagnosis ?? ''} 整体来看，权重与成长尚未形成同频放量共振。`,
+      `短线生态：全市场封板率 ${(payload.limitStats.sealRate * 100).toFixed(1)}%，炸板 ${payload.limitStats.limitBreakCount} 家，连板天梯最高停留在 ${payload.marketSentiment.maxBoardHeight} 板，说明高位接力情绪趋于谨慎，资金偏好向首板及趋势核心切换。`,
+      `资金结构：跌停家数达 ${payload.limitStats.limitDownCount} 家，部分高位题材及缺乏业绩支撑的方向出现集中兑现；龙虎榜显示机构与游资存在明显分歧，建议紧跟净买入持续性较强的板块。`,
+    ],
+    operationStrategy: {
+      positionGuidance: `建议总仓位控制在 ${payload.forecast.recommendedPositionPct}，以「控制回撤、去弱留强」为第一原则。`,
+      preferredDirections: top5.slice(0, 3).map((s) => `${s.name}（${s.score}分，${s.categoryLabel}）`),
+      avoidDirections: bottom3.map((s) => `${s.name}（${s.score}分，${s.pctChange.toFixed(2)}%）`),
+      executionRules: [
+        '早盘 09:30–10:00 仅观察竞价反馈与承接力度，不急于追高一致性过强的开盘一字。',
+        '若持有跌破 5 日线且放量走弱的非主线个股，反弹均线阻力位果断减仓。',
+        '单票仓位上限 20%，保留灵活现金应对明日盘中可能出现的冰点转强窗口。',
+      ],
+    },
+    sectorHighlights: top5.map((s) => ({
+      name: s.name,
+      score: s.score,
+      thesis: s.reasoning,
+      focusStocks: s.focusStocks.map((f) => `${f.name}（${f.tag}）`),
+    })),
+    tomorrowOutlook: {
+      bias: payload.forecast.overallBias,
+      summary: payload.forecast.coreView,
+      scenarios: payload.forecast.scenarios,
+      keyLevels: payload.forecast.keyLevels.map(
+        (k) => `${k.name}：支撑 ${k.support} / 收盘 ${k.close} / 阻力 ${k.resistance}`
+      ),
+    },
+    sentimentConclusion: `${payload.marketSentiment.score}分 · ${payload.marketSentiment.label}。${payload.marketSentiment.advice}`,
+    briefArticle500: article,
+    dingtalkMarkdown: buildDingTalkMarkdown(title, payload, article),
+    wordCount: article.replace(/\s+/g, '').length,
+  };
+}
+
+export function validateDingTalkWebhook(rawUrl: string): { valid: boolean; reason?: string } {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) {
+    return { valid: false, reason: '请填写钉钉机器人 Webhook 地址。' };
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return { valid: false, reason: 'Webhook 地址格式无效，请输入完整的 HTTPS 链接。' };
+  }
+  if (parsed.protocol !== 'https:') {
+    return { valid: false, reason: '安全校验失败：Webhook 必须使用 HTTPS 协议。' };
+  }
+  if (parsed.hostname !== 'oapi.dingtalk.com' || parsed.pathname !== '/robot/send') {
+    return {
+      valid: false,
+      reason: '仅支持官方钉钉机器人接口（https://oapi.dingtalk.com/robot/send）。',
+    };
+  }
+  if (!parsed.searchParams.get('access_token')) {
+    return { valid: false, reason: '链接缺少 access_token 参数。' };
+  }
+  return { valid: true };
+}
+
+export function maskWebhookUrl(rawUrl: string): string {
+  if (!rawUrl) return '';
+  try {
+    const u = new URL(rawUrl);
+    const token = u.searchParams.get('access_token') || '';
+    const masked = token.length > 10 ? `${token.slice(0, 6)}••••${token.slice(-4)}` : '••••••';
+    return `${u.origin}${u.pathname}?access_token=${masked}`;
+  } catch {
+    return '已配置（格式待确认）';
+  }
+}
+
+export function getBeijingParts(now = new Date()): {
+  dateStr: string;
+  hour: number;
+  minute: number;
+  second: number;
+  dayOfWeek: number; // 0 Sun..6 Sat
+} {
+  // Asia/Shanghai is permanently UTC+8 (no DST)
+  const bjMs = now.getTime() + 8 * 3600 * 1000;
+  const bj = new Date(bjMs);
+  const y = bj.getUTCFullYear();
+  const m = String(bj.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(bj.getUTCDate()).padStart(2, '0');
+  return {
+    dateStr: `${y}-${m}-${d}`,
+    hour: bj.getUTCHours(),
+    minute: bj.getUTCMinutes(),
+    second: bj.getUTCSeconds(),
+    dayOfWeek: bj.getUTCDay(),
+  };
+}
+
+export function getNextBeijingSchedule(
+  targetHour = 18,
+  targetMinute = 0,
+  weekdaysOnly = true,
+  now = new Date()
+): { nextRunAtIso: string; label: string; countdownMs: number } {
+  const bjNowMs = now.getTime() + 8 * 3600 * 1000;
+  const bj = new Date(bjNowMs);
+  const candidate = new Date(
+    Date.UTC(bj.getUTCFullYear(), bj.getUTCMonth(), bj.getUTCDate(), targetHour, targetMinute, 0, 0)
+  );
+  if (candidate.getTime() <= bjNowMs) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+  while (weekdaysOnly && (candidate.getUTCDay() === 0 || candidate.getUTCDay() === 6)) {
+    candidate.setUTCDate(candidate.getUTCDate() + 1);
+  }
+  // Convert Beijing wall clock back to real UTC timestamp
+  const realUtcMs = candidate.getTime() - 8 * 3600 * 1000;
+  const countdownMs = Math.max(0, realUtcMs - now.getTime());
+  const y = candidate.getUTCFullYear();
+  const mo = String(candidate.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(candidate.getUTCDate()).padStart(2, '0');
+  const hh = String(targetHour).padStart(2, '0');
+  const mm = String(targetMinute).padStart(2, '0');
+  return {
+    nextRunAtIso: new Date(realUtcMs).toISOString(),
+    label: `${y}-${mo}-${d} ${hh}:${mm} (北京时间)`,
+    countdownMs,
+  };
+}

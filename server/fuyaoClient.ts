@@ -1,0 +1,347 @@
+import type {
+  DragonTigerStock,
+  HistoricalBar,
+  HotStock,
+  IndexRaw,
+  LimitLadderDay,
+  LimitUpStock,
+  MarketLimitStats,
+  MarketOverviewPayload,
+  SectorRaw,
+} from '../src/types/market';
+import {
+  buildTomorrowForecast,
+  getMaxBoardHeight,
+  round,
+  scoreIndexSentiment,
+  scoreMarketSentiment,
+  scoreSectors,
+} from '../src/lib/quantEngine';
+import { buildSeedMarketInput } from './seedSnapshot';
+
+const FUYAO_BASE = 'https://fuyao.aicubes.cn';
+
+export const CORE_INDICES: { thscode: string; name: string; shortName: string }[] = [
+  { thscode: '000001.SH', name: '上证指数', shortName: '上证' },
+  { thscode: '399001.SZ', name: '深证成指', shortName: '深成' },
+  { thscode: '399006.SZ', name: '创业板指', shortName: '创业板' },
+  { thscode: '000688.SH', name: '科创50', shortName: '科创50' },
+  { thscode: '000300.SH', name: '沪深300', shortName: '沪深300' },
+  { thscode: '000905.SH', name: '中证500', shortName: '中证500' },
+  { thscode: '000852.SH', name: '中证1000', shortName: '中证1000' },
+  { thscode: '899050.BJ', name: '北证50', shortName: '北证50' },
+];
+
+interface RawMarketBundle {
+  tradeDate: string;
+  dataSource: 'fuyao_live' | 'cached_snapshot';
+  dataSourceNote: string;
+  indices: IndexRaw[];
+  sectors: SectorRaw[];
+  limitStats: MarketLimitStats;
+  ladder: LimitLadderDay[];
+  limitUpPool: LimitUpStock[];
+  dragonTigerList: DragonTigerStock[];
+  hotStocks: HotStock[];
+  abnormalMonitors: { thscode: string; name: string; label: string }[];
+}
+
+function formatDateFromMs(ms: number): string {
+  const bj = new Date(ms + 8 * 3600 * 1000);
+  const y = bj.getUTCFullYear();
+  const m = String(bj.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(bj.getUTCDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+async function fuyaoGet<T = any>(path: string, apiKey: string): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 12000);
+  try {
+    const res = await fetch(`${FUYAO_BASE}${path}`, {
+      headers: {
+        'X-api-key': apiKey,
+        Accept: 'application/json',
+      },
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      throw new Error(`Fuyao HTTP ${res.status}: ${path}`);
+    }
+    const json = (await res.json()) as { code: number; message: string; data: T };
+    if (json.code !== 0) {
+      throw new Error(`Fuyao API error (${json.code}): ${json.message}`);
+    }
+    return json.data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayload {
+  const maxBoardHeight = getMaxBoardHeight(bundle.ladder, bundle.limitStats);
+  const indexSentiments = bundle.indices.map((idx) =>
+    scoreIndexSentiment(idx, bundle.limitStats, maxBoardHeight)
+  );
+  // Shanghai + Shenzhen main boards approximate two-market total turnover
+  const sh = bundle.indices.find((i) => i.thscode === '000001.SH');
+  const sz = bundle.indices.find((i) => i.thscode === '399001.SZ');
+  const totalTurnoverYi = round((sh?.turnoverYi ?? 0) + (sz?.turnoverYi ?? 0), 1);
+
+  const marketSentiment = scoreMarketSentiment(
+    indexSentiments,
+    bundle.limitStats,
+    bundle.ladder,
+    totalTurnoverYi
+  );
+
+  const sectors = scoreSectors(
+    bundle.sectors,
+    bundle.limitUpPool,
+    bundle.dragonTigerList,
+    bundle.hotStocks
+  );
+
+  const forecast = buildTomorrowForecast(
+    bundle.indices,
+    marketSentiment,
+    sectors,
+    bundle.limitStats
+  );
+
+  return {
+    tradeDate: bundle.tradeDate,
+    updatedAt: new Date().toISOString(),
+    dataSource: bundle.dataSource,
+    dataSourceNote: bundle.dataSourceNote,
+    totalTurnoverYi,
+    indices: bundle.indices,
+    indexSentiments,
+    marketSentiment,
+    limitStats: bundle.limitStats,
+    ladder: bundle.ladder,
+    sectors,
+    limitUpPool: bundle.limitUpPool,
+    dragonTigerList: bundle.dragonTigerList,
+    hotStocks: bundle.hotStocks,
+    abnormalMonitors: bundle.abnormalMonitors,
+    forecast,
+  };
+}
+
+let cachedOverview: { payload: MarketOverviewPayload; fetchedAt: number } | null = null;
+const CACHE_TTL_MS = 5 * 60 * 1000;
+
+export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBundle> {
+  const codes = CORE_INDICES.map((i) => i.thscode).join(',');
+  const endMs = Date.now();
+  const startMs = endMs - 55 * 86400 * 1000;
+
+  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, ladderRes, lhbRes, hotRes, abnRes] =
+    await Promise.all([
+      fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${codes}`, apiKey),
+      fuyaoGet(
+        `/api/a-share-index/prices/historical-batch?thscodes=${codes}&interval=1d&start=${startMs}&end=${endMs}`,
+        apiKey
+      ),
+      fuyaoGet(`/api/a-share-index/catalog/ths-index-list?tag=industry`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/limit-up-statistics`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/limit-up-pool?page_size=50`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/limit-down-pool?page_size=10`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/limit-up-ladder`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/dragon-tiger-list?page_size=30`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/hot-stock-list`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/abnormal-monitor-list`, apiKey).catch(() => ({ item: [] })),
+    ]);
+
+  // Fetch all 8811xx level-1/2 THS industry sectors
+  const l1List: { thscode: string; name: string }[] = (catalog?.item || []).filter((i: any) =>
+    /^8811\d\d\.TI$/.test(i.thscode)
+  );
+  const nameMap = new Map(l1List.map((i) => [i.thscode, i.name]));
+  const chunks: string[][] = [];
+  for (let i = 0; i < l1List.length; i += 35) {
+    chunks.push(l1List.slice(i, i + 35).map((x) => x.thscode));
+  }
+  const secSnaps = await Promise.all(
+    chunks.map((c) => fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${c.join(',')}`, apiKey))
+  );
+
+  const histMap = new Map<string, HistoricalBar[]>();
+  for (const series of idxHist?.item || []) {
+    const bars: HistoricalBar[] = (series.item || []).map((b: any) => ({
+      date: formatDateFromMs(b.date_ms),
+      dateMs: b.date_ms,
+      open: round(b.open_price ?? 0, 2),
+      high: round(b.high_price ?? 0, 2),
+      low: round(b.low_price ?? 0, 2),
+      close: round(b.close_price ?? 0, 2),
+      volume: b.volume ?? 0,
+      turnoverYi: round((b.turnover ?? 0) / 1e8, 1),
+    }));
+    histMap.set(series.thscode, bars.slice(-24));
+  }
+
+  const snapByCode = new Map<string, any>();
+  for (const it of idxSnap?.item || []) {
+    snapByCode.set(it.thscode, it);
+  }
+
+  const indices: IndexRaw[] = CORE_INDICES.map((meta) => {
+    const it = snapByCode.get(meta.thscode) || {};
+    return {
+      thscode: meta.thscode,
+      name: meta.name,
+      shortName: meta.shortName,
+      lastPrice: round(it.last_price ?? 0, 2),
+      priceChange: round(it.price_change ?? 0, 2),
+      pctChange: round(it.price_change_ratio_pct ?? 0, 2),
+      openPrice: round(it.open_price ?? 0, 2),
+      highPrice: round(it.high_price ?? 0, 2),
+      lowPrice: round(it.low_price ?? 0, 2),
+      prevPrice: round(it.prev_price ?? 0, 2),
+      turnoverYi: round((it.turnover ?? 0) / 1e8, 1),
+      history: histMap.get(meta.thscode) || [],
+    };
+  });
+
+  const sectors: SectorRaw[] = secSnaps
+    .flatMap((s) => s?.item || [])
+    .map((x: any) => ({
+      thscode: x.thscode,
+      name: nameMap.get(x.thscode) || x.thscode,
+      lastPrice: round(x.last_price ?? 0, 2),
+      pctChange: round(x.price_change_ratio_pct ?? 0, 2),
+      openPrice: round(x.open_price ?? 0, 2),
+      highPrice: round(x.high_price ?? 0, 2),
+      lowPrice: round(x.low_price ?? 0, 2),
+      turnoverYi: round((x.turnover ?? 0) / 1e8, 1),
+    }));
+
+  const tradeDate: string = stats?.trade_date || formatDateFromMs(Date.now());
+  const limitStats: MarketLimitStats = {
+    tradeDate,
+    sealRate: Number(stats?.seal_rate ?? 0),
+    limitUpCount: Number(luPool?.pagination?.total ?? stats?.limit_up_stock_count ?? 0),
+    limitDownCount: Number(ldPool?.pagination?.total ?? 0),
+    limitBreakCount: Number(stats?.open_stock_count ?? 0),
+    touchedLimitUpCount: Number(stats?.touched_limit_up_stock_count ?? 0),
+    exactBoards: (stats?.exact_boards || []).map((b: any) => ({
+      boardNum: Number(b.board_num),
+      stockCount: Number(b.stock_count),
+    })),
+    pageBoards: (stats?.page_boards || []).map((b: any) => ({
+      boardLevel: String(b.board_level),
+      stockCount: Number(b.stock_count),
+      promotionRate: b.promotion_rate === null || b.promotion_rate === undefined ? null : Number(b.promotion_rate),
+    })),
+  };
+
+  const ladder: LimitLadderDay[] = (ladderRes?.item || []).slice(0, 14).map((d: any) => {
+    const b = d.boards || {};
+    const highList = [
+      ...(b.seven_over || []),
+      ...(b.six_board || []),
+      ...(b.five_board || []),
+      ...(b.four_board || []),
+      ...(b.three_board || []),
+    ];
+    return {
+      date: d.date,
+      twoBoard: (b.two_board || []).length,
+      threeBoard: (b.three_board || []).length,
+      fourBoard: (b.four_board || []).length,
+      fiveBoard: (b.five_board || []).length,
+      sixBoard: (b.six_board || []).length,
+      sevenOver: (b.seven_over || []).length,
+      highBoardNames: highList.slice(0, 5).map((s: any) => `${s.name}(${s.board_num})`),
+    };
+  });
+
+  const limitUpPool: LimitUpStock[] = (luPool?.item || []).map((st: any) => ({
+    thscode: st.thscode,
+    name: st.name,
+    lastPrice: round(st.last_price ?? 0, 2),
+    pctChange: round(st.price_change_ratio_pct ?? 0, 2),
+    limitUpTime: st.limit_up_time || '-',
+    reason: st.limit_up_reason || '题材催化',
+    continueDays: Number(st.continue_day_cnt ?? 1),
+    continueText: st.continue_day_text || `${st.continue_day_cnt ?? 1}板`,
+    sealMoneyWan: round((st.seal_money ?? 0) / 1e4, 0),
+    openTimes: Number(st.open_times ?? 0),
+  }));
+
+  const dragonTigerList: DragonTigerStock[] = (lhbRes?.stock_items || []).map((st: any) => ({
+    thscode: st.thscode,
+    name: st.name,
+    pctChange: round((st.change ?? 0) * 100, 2),
+    netValueWan: round((st.net_value ?? 0) / 1e4, 0),
+    orgNetValueWan: round((st.org_net_value ?? 0) / 1e4, 0),
+    hotMoneyNetValueWan: round((st.hot_money_net_value ?? 0) / 1e4, 0),
+    buyValueWan: round((st.buy_value ?? 0) / 1e4, 0),
+    sellValueWan: round((st.sell_value ?? 0) / 1e4, 0),
+    concepts: (st.concept_list || []).map((c: any) => c.name).slice(0, 4),
+    limitReason: st.limit_reason,
+    hotRank: st.hot_rank,
+  }));
+
+  const hotStocks: HotStock[] = (hotRes?.item || []).slice(0, 20).map((st: any) => ({
+    thscode: st.thscode,
+    name: st.name,
+    rank: Number(st.rank ?? 0),
+    heat: Number(st.heat ?? 0),
+    rankChange: Number(st.rank_change ?? 0),
+    rankTrend: st.rank_trend === 'up' || st.rank_trend === 'down' ? st.rank_trend : 'flat',
+  }));
+
+  const abnormalMonitors = (abnRes?.item || []).slice(0, 12).map((a: any) => ({
+    thscode: a.thscode,
+    name: a.name,
+    label: a.monitor_label || '重点监控',
+  }));
+
+  return {
+    tradeDate,
+    dataSource: 'fuyao_live',
+    dataSourceNote: '已直连同花顺扶摇 Financial-API 实时行情与特色数据',
+    indices,
+    sectors,
+    limitStats,
+    ladder,
+    limitUpPool,
+    dragonTigerList,
+    hotStocks,
+    abnormalMonitors,
+  };
+}
+
+export async function getMarketOverview(forceRefresh = false): Promise<MarketOverviewPayload> {
+  const apiKey = process.env.FUYAO_API_KEY?.trim();
+
+  if (!forceRefresh && cachedOverview && Date.now() - cachedOverview.fetchedAt < CACHE_TTL_MS) {
+    // If key was added later, invalidate stale cached snapshot
+    if (!(apiKey && cachedOverview.payload.dataSource === 'cached_snapshot')) {
+      return cachedOverview.payload;
+    }
+  }
+
+  if (apiKey) {
+    try {
+      const liveBundle = await fetchLiveFuyaoBundle(apiKey);
+      const payload = buildMarketOverview(liveBundle);
+      cachedOverview = { payload, fetchedAt: Date.now() };
+      return payload;
+    } catch (err) {
+      const seed = buildMarketOverview({
+        ...buildSeedMarketInput(),
+        dataSourceNote: `扶摇实时接口请求失败（${err instanceof Error ? err.message : '网络异常'}），暂展示 2026-12-28 收盘缓存快照`,
+      });
+      cachedOverview = { payload: seed, fetchedAt: Date.now() };
+      return seed;
+    }
+  }
+
+  const seed = buildMarketOverview(buildSeedMarketInput());
+  cachedOverview = { payload: seed, fetchedAt: Date.now() };
+  return seed;
+}

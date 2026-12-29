@@ -1,0 +1,49 @@
+name: Daily A-Share Post-Market Push (18:00 CST)
+
+on:
+  schedule:
+    # UTC 10:00 = 北京时间 18:00，仅周一至周五执行
+    - cron: '0 10 * * 1-5'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-a-share-push
+  cancel-in-progress: false
+
+jobs:
+  daily-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Cache CJK font for chart rendering
+        uses: actions/cache@v4
+        with:
+          path: .data/fonts
+          key: noto-sans-sc-v1
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Run A-share quant analysis, render PNG charts & push to DingTalk
+        env:
+          FUYAO_API_KEY: ${{ secrets.FUYAO_API_KEY }}
+          DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
+          DINGTALK_KEYWORD: ${{ secrets.DINGTALK_KEYWORD || '收评' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: npx tsx scripts/run-daily-push.ts

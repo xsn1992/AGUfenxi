@@ -1,0 +1,109 @@
+import fs from 'fs';
+import path from 'path';
+import { Resvg } from '@resvg/resvg-js';
+import type { MarketOverviewPayload } from '../src/types/market';
+import { buildOverviewCardSvg, buildSentimentCardSvg } from '../src/lib/reportCardSvg';
+
+export type ChartKind = 'overview' | 'sentiment';
+
+const CHARTS_DIR = path.resolve(process.cwd(), '.data', 'charts');
+const FONTS_DIR = path.resolve(process.cwd(), '.data', 'fonts');
+const NOTO_SC_PATH = path.join(FONTS_DIR, 'NotoSansSC-Regular.otf');
+const NOTO_SC_URL =
+  'https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/Sans/SubsetOTF/SC/NotoSansSC-Regular.otf';
+
+const FALLBACK_SYSTEM_FONTS = [
+  '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Regular.ttf',
+  '/usr/share/fonts/truetype/jetbrains-mono/JetBrainsMono-Bold.ttf',
+  '/usr/share/fonts/opentype/unifont/unifont.otf',
+];
+
+let fontDownloadPromise: Promise<string | null> | null = null;
+
+async function ensureCjkFont(): Promise<string | null> {
+  if (fs.existsSync(NOTO_SC_PATH) && fs.statSync(NOTO_SC_PATH).size > 1_000_000) {
+    return NOTO_SC_PATH;
+  }
+  if (fontDownloadPromise) return fontDownloadPromise;
+
+  fontDownloadPromise = (async () => {
+    try {
+      fs.mkdirSync(FONTS_DIR, { recursive: true });
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 20000);
+      try {
+        const res = await fetch(NOTO_SC_URL, { signal: controller.signal });
+        if (!res.ok) return null;
+        const buf = Buffer.from(await res.arrayBuffer());
+        if (buf.length < 1_000_000) return null;
+        fs.writeFileSync(NOTO_SC_PATH, buf);
+        return NOTO_SC_PATH;
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return null;
+    } finally {
+      fontDownloadPromise = null;
+    }
+  })();
+
+  return fontDownloadPromise;
+}
+
+export function getChartFilePath(kind: ChartKind, tradeDate: string): string {
+  if (kind !== 'overview' && kind !== 'sentiment') {
+    throw new Error('无效的图表类型');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate)) {
+    throw new Error('无效的交易日期格式');
+  }
+  const resolved = path.resolve(CHARTS_DIR, `${kind}-${tradeDate}.png`);
+  if (!resolved.startsWith(CHARTS_DIR + path.sep)) {
+    throw new Error('非法文件路径');
+  }
+  return resolved;
+}
+
+export async function renderChartPng(
+  kind: ChartKind,
+  payload: MarketOverviewPayload,
+  forceRegenerate = false
+): Promise<{ filePath: string; buffer: Buffer }> {
+  const filePath = getChartFilePath(kind, payload.tradeDate);
+  if (!forceRegenerate && fs.existsSync(filePath)) {
+    return { filePath, buffer: fs.readFileSync(filePath) };
+  }
+
+  const svg = kind === 'overview' ? buildOverviewCardSvg(payload) : buildSentimentCardSvg(payload);
+  const cjkFont = await ensureCjkFont();
+  const fontFiles = [
+    ...(cjkFont ? [cjkFont] : []),
+    ...FALLBACK_SYSTEM_FONTS.filter((f) => fs.existsSync(f)),
+  ];
+
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: 'width', value: 1200 },
+    font: {
+      fontFiles,
+      loadSystemFonts: !cjkFont,
+      defaultFontFamily: cjkFont ? 'Noto Sans SC' : 'sans-serif',
+    },
+  });
+
+  const pngBuffer = Buffer.from(resvg.render().asPng());
+  fs.mkdirSync(CHARTS_DIR, { recursive: true });
+  fs.writeFileSync(filePath, pngBuffer);
+  return { filePath, buffer: pngBuffer };
+}
+
+export async function renderBothReportCharts(
+  payload: MarketOverviewPayload,
+  forceRegenerate = true
+): Promise<{ overviewPath: string; sentimentPath: string }> {
+  const [ov, se] = await Promise.all([
+    renderChartPng('overview', payload, forceRegenerate),
+    renderChartPng('sentiment', payload, forceRegenerate),
+  ]);
+  return { overviewPath: ov.filePath, sentimentPath: se.filePath };
+}

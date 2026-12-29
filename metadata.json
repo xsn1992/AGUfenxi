@@ -1,0 +1,6 @@
+{
+  "name": "A股收盘量化复盘引擎",
+  "description": "基于同花顺扶摇 Financial-API 的 A 股每日收盘深度复盘、板块量化评分、指数情绪打分、次日行情预测及 18:00 钉钉自动推送系统。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
