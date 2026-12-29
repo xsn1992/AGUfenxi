@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import type { DailyHistorySnapshot, MarketOverviewPayload } from '../src/types/market';
 import { computeSectorContinuityAndReview } from '../src/lib/decisionEngine';
+import { computeEmotionCycle } from '../src/lib/advancedDecisionEngine';
 
 const DATA_DIR = path.resolve(process.cwd(), '.data');
 const HISTORY_PATH = path.join(DATA_DIR, 'daily-history.json');
@@ -25,6 +26,13 @@ export function loadDailyHistory(): DailyHistorySnapshot[] {
   }
 }
 
+export function getLatestPriorSnapshot(tradeDate: string): DailyHistorySnapshot | null {
+  const prior = loadDailyHistory()
+    .filter((h) => h.tradeDate < tradeDate)
+    .sort((a, b) => a.tradeDate.localeCompare(b.tradeDate));
+  return prior.length > 0 ? prior[prior.length - 1] : null;
+}
+
 export function saveDailyHistorySnapshot(payload: MarketOverviewPayload): DailyHistorySnapshot[] {
   // Only persist live market snapshots so cached fallback data never pollutes real tracking
   if (payload.dataSource !== 'fuyao_live') {
@@ -33,6 +41,7 @@ export function saveDailyHistorySnapshot(payload: MarketOverviewPayload): DailyH
   const sh = payload.indices.find((i) => i.thscode === '000001.SH') || payload.indices[0];
   const shSent = payload.indexSentiments.find((s) => s.thscode === '000001.SH');
   if (!sh) return loadDailyHistory();
+  const safeTotal = Math.max(1, payload.totalTurnoverYi);
 
   const snapshot: DailyHistorySnapshot = {
     tradeDate: payload.tradeDate,
@@ -47,7 +56,25 @@ export function saveDailyHistorySnapshot(payload: MarketOverviewPayload): DailyH
       name: s.name,
       score: s.score,
       pctChange: s.pctChange,
+      turnoverSharePct: Math.round((Math.max(0, s.turnoverYi) / safeTotal) * 10000) / 100,
     })),
+    limitUpSnapshot: payload.limitUpPool
+      .filter((st) => st && st.thscode)
+      .slice(0, 50)
+      .map((st) => ({
+        thscode: String(st.thscode).toUpperCase(),
+        name: String(st.name || st.thscode),
+        lastPrice: st.lastPrice,
+        continueDays: st.continueDays,
+      })),
+    limitBreakSnapshot: payload.limitBreakPool
+      .filter((st) => st && st.thscode)
+      .slice(0, 30)
+      .map((st) => ({
+        thscode: String(st.thscode).toUpperCase(),
+        name: String(st.name || st.thscode),
+        lastPrice: st.lastPrice,
+      })),
   };
 
   const existing = loadDailyHistory().filter((h) => h.tradeDate !== payload.tradeDate);
@@ -60,7 +87,10 @@ export function saveDailyHistorySnapshot(payload: MarketOverviewPayload): DailyH
   return next;
 }
 
-export function attachHistoryInsights(payload: MarketOverviewPayload): MarketOverviewPayload {
+export function attachHistoryInsights(
+  payload: MarketOverviewPayload,
+  prevStockSnapshots?: Map<string, { openPrice: number; lastPrice: number; prevPrice: number }>
+): MarketOverviewPayload {
   const history = saveDailyHistorySnapshot(payload);
   const sh = payload.indices.find((i) => i.thscode === '000001.SH') || payload.indices[0];
   const shClose = sh?.lastPrice ?? 0;
@@ -72,6 +102,14 @@ export function attachHistoryInsights(payload: MarketOverviewPayload): MarketOve
     payload.sectors,
     history
   );
+  const emotionCycle = computeEmotionCycle({
+    tradeDate: payload.tradeDate,
+    limitStats: payload.limitStats,
+    brokenRatePct: payload.limitBreakSummary.brokenRatePct,
+    maxBoardHeight: payload.marketSentiment.maxBoardHeight,
+    history,
+    prevStockSnapshots,
+  });
 
   return {
     ...payload,
@@ -81,6 +119,7 @@ export function attachHistoryInsights(payload: MarketOverviewPayload): MarketOve
       sectorContinuity: cont.sectorContinuity,
       droppedSectors: cont.droppedSectors,
       yesterdayReview: cont.yesterdayReview,
+      emotionCycle,
     },
   };
 }

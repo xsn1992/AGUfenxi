@@ -444,6 +444,113 @@ export interface YesterdayReview {
   summary: string;
 }
 
+export interface LimitDownStock {
+  thscode: string;
+  name: string;
+  lastPrice: number;
+  pctChange: number;
+  continueDays: number;
+  continueText: string;
+  openTimes: number;
+  turnoverYi: number;
+  turnoverRatioPct: number;
+  reason: string;
+}
+
+export interface SectorRotationItem {
+  thscode: string;
+  name: string;
+  score: number;
+  pctChange: number;
+  turnoverYi: number;
+  turnoverSharePct: number; // sector turnover / total market turnover * 100
+  crowdingLevel: '过热拥挤' | '活跃放量' | '正常' | '低迷';
+  relMomentum5dPct: number; // 5D return minus SH 5D return
+  relMomentum20dPct: number; // 20D return minus SH 20D return
+  percentile60d: number; // 0..100 within available sector history (or intraday fallback)
+  hasHistory: boolean;
+  quadrant: 'leading' | 'improving' | 'weakening' | 'lagging';
+  quadrantLabel: '趋势领涨' | '低位启动' | '高位拥挤' | '走弱滞后';
+}
+
+export interface SectorRotationSummary {
+  items: SectorRotationItem[];
+  historyCount: number;
+  leadingCount: number;
+  improvingCount: number;
+  weakeningCount: number;
+  laggingCount: number;
+  crowdedSectors: string[];
+  summary: string;
+}
+
+export interface SmartMoneySectorItem {
+  name: string;
+  orgNetWan: number;
+  hotMoneyNetWan: number;
+  totalNetWan: number;
+  stockCount: number;
+  consensusLabel: '机构游资共振' | '机构主导' | '游资主导' | '资金分歧' | '双双净卖' | '单边净卖';
+}
+
+export interface SmartMoneySummary {
+  totalOrgNetWan: number;
+  totalHotMoneyNetWan: number;
+  totalLhbNetWan: number;
+  overallLabel: '机构游资共振' | '机构主导流入' | '游资主导博弈' | '机构游资分歧' | '资金净流出偏空';
+  summary: string;
+  topSectors: SmartMoneySectorItem[];
+}
+
+export interface LimitDownStructure {
+  totalCount: number;
+  sampleCount: number;
+  consecutiveCount: number; // continueDays >= 2
+  bigDropCount: number; // pctChange <= -9.5%
+  highBoardCrashCount: number; // stocks that were multi-board yesterday or tagged high-board/consecutive crash
+  maxConsecutiveDays: number;
+  pressureLevel: 'mild' | 'caution' | 'severe';
+  pressureLabel: '抛压可控' | '局部退潮' | '恐慌杀跌';
+  summary: string;
+  sampleStocks: LimitDownStock[];
+}
+
+export interface EmotionCycleMetrics {
+  phase: 'ice_start' | 'main_rise' | 'climax_diverge' | 'ebb_tide' | 'chaos';
+  phaseLabel: '冰点启动' | '主升发酵' | '高潮分歧' | '退潮期' | '混沌震荡';
+  summary: string;
+  hasYesterdayPremium: boolean;
+  yesterdayLimitUpCount: number;
+  matchedLimitUpCount: number;
+  avgOpenPremiumPct: number | null;
+  avgClosePremiumPct: number | null;
+  brokenBigDropRatePct: number | null;
+  yesterdayBreakCount: number;
+  limitBreakNextAvgPct: number | null;
+}
+
+export interface TrendRiskSwitch {
+  mode: 'tailwind' | 'choppy' | 'defense';
+  modeLabel: '趋势顺风' | '震荡摩擦' | '破位防守';
+  totalIndices: number;
+  aboveMa20Count: number;
+  aboveMa60Count: number;
+  avgAtrPct: number; // avg ATR14 / close * 100
+  avgDrawdownFrom60dHighPct: number;
+  volatilityLabel: '低波平稳' | '中波常态' | '高波放大';
+  riskCapPositionPct: number; // max suggested ceiling under current trend & vol regime
+  drawdownWarningPct: number; // single-swing portfolio warning threshold
+  guidance: string;
+  indexFlags: {
+    thscode: string;
+    shortName: string;
+    aboveMa20: boolean;
+    aboveMa60: boolean;
+    atrPct: number;
+    drawdownFrom60dHighPct: number;
+  }[];
+}
+
 export interface DailyHistorySnapshot {
   tradeDate: string;
   savedAt: string;
@@ -453,7 +560,9 @@ export interface DailyHistorySnapshot {
   overallBias: string;
   sentimentScore: number;
   sentimentLabel: string;
-  topSectors: { name: string; score: number; pctChange: number }[];
+  topSectors: { name: string; score: number; pctChange: number; turnoverSharePct?: number }[];
+  limitUpSnapshot?: { thscode: string; name: string; lastPrice: number; continueDays: number }[];
+  limitBreakSnapshot?: { thscode: string; name: string; lastPrice: number }[];
 }
 
 export interface DecisionInsightsPayload {
@@ -465,6 +574,11 @@ export interface DecisionInsightsPayload {
   sectorContinuity: SectorContinuityItem[];
   droppedSectors: string[];
   yesterdayReview: YesterdayReview | null;
+  sectorRotation?: SectorRotationSummary;
+  smartMoney?: SmartMoneySummary;
+  limitDownStructure?: LimitDownStructure;
+  emotionCycle?: EmotionCycleMetrics;
+  trendRisk?: TrendRiskSwitch;
 }
 
 export interface MarketOverviewPayload {
@@ -481,6 +595,7 @@ export interface MarketOverviewPayload {
   sectors: SectorScore[];
   concepts: ConceptScore[];
   limitUpPool: LimitUpStock[];
+  limitDownPool?: LimitDownStock[];
   limitBreakPool: LimitBreakStock[];
   limitBreakSummary: LimitBreakSummary;
   dragonTigerList: DragonTigerStock[];

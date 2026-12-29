@@ -28,10 +28,31 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
             />
           </div>
           <div className="lg:col-span-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-xs text-slate-500">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
               <span>{data.tradeDate} 收盘定调</span>
               <span aria-hidden="true">·</span>
               <span>{data.dataSource === 'fuyao_live' ? '扶摇实时接口' : '缓存收盘快照'}</span>
+              {decisionInsights?.emotionCycle && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="px-1.5 py-0.5 font-medium rounded-xs border bg-slate-50 border-slate-200 text-slate-700">
+                    周期：{decisionInsights.emotionCycle.phaseLabel}
+                  </span>
+                </>
+              )}
+              {decisionInsights?.trendRisk && (
+                <span
+                  className={`px-1.5 py-0.5 font-medium rounded-xs border ${
+                    decisionInsights.trendRisk.mode === 'tailwind'
+                      ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                      : decisionInsights.trendRisk.mode === 'defense'
+                        ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+                        : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                  }`}
+                >
+                  趋势：{decisionInsights.trendRisk.modeLabel}
+                </span>
+              )}
             </div>
             <h2 className="text-xl font-semibold tracking-tight text-slate-900">
               {forecast.overallBias} · 建议总仓位 {forecast.recommendedPositionPct}

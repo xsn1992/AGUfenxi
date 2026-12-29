@@ -365,6 +365,78 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
         </div>
       </section>
 
+      {/* Row 1.5: Trend Filter Switch & Volatility Risk Ruler */}
+      {decisionInsights?.trendRisk && (() => {
+        const tr = decisionInsights.trendRisk;
+        const badgeTone =
+          tr.mode === 'tailwind'
+            ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+            : tr.mode === 'defense'
+              ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+              : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]';
+        return (
+          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 pb-3 border-b border-slate-100">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">趋势过滤开关与波动率风控尺</h3>
+                  <span className={`px-2 py-0.5 text-xs font-semibold rounded-sm border ${badgeTone}`}>
+                    {tr.modeLabel}
+                  </span>
+                  <span className="text-xs text-slate-400">· {tr.volatilityLabel}</span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">{tr.guidance}</p>
+              </div>
+              <div className="flex items-center gap-5 shrink-0 lg:border-l lg:border-slate-100 lg:pl-5">
+                <div>
+                  <div className="text-[11px] text-slate-500">MA20 / MA60站上</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-slate-900">
+                    {tr.aboveMa20Count} / {tr.aboveMa60Count}
+                    <span className="text-xs font-normal text-slate-400 ml-0.5">({tr.totalIndices}只)</span>
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">均ATR波动</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-slate-900">
+                    {tr.avgAtrPct.toFixed(2)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">风控仓位上限</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-[#C81E1E]">
+                    &le;{tr.riskCapPositionPct}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">波段回撤警戒</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-[#0E7C5A]">
+                    -{tr.drawdownWarningPct.toFixed(1)}%
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-8 gap-2">
+              {tr.indexFlags.map((f) => (
+                <div key={f.thscode} className="px-2.5 py-2 rounded-md border border-slate-100 bg-slate-50/70 text-[11px]">
+                  <div className="font-semibold text-slate-800 truncate">{f.shortName}</div>
+                  <div className="mt-1 flex items-center gap-1.5 font-mono text-[10px]">
+                    <span className={f.aboveMa20 ? 'text-[#C81E1E] font-semibold' : 'text-[#0E7C5A]'}>
+                      20{f.aboveMa20 ? '↑' : '↓'}
+                    </span>
+                    <span className={f.aboveMa60 ? 'text-[#C81E1E] font-semibold' : 'text-[#0E7C5A]'}>
+                      60{f.aboveMa60 ? '↑' : '↓'}
+                    </span>
+                  </div>
+                  <div className="text-[10px] font-mono text-slate-400 mt-0.5">
+                    回撤{f.drawdownFrom60dHighPct.toFixed(1)}%
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Row 2: 8-Index Switcher */}
       <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-lg">
         {data.indices.map((idx) => {

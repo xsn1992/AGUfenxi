@@ -375,19 +375,19 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
   <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="22" font-weight="700" fill="${sColor === '#D97706' ? '#FBBF24' : '#F87171'}">${marketSentiment.score} 分</text>
-  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${escapeXml(marketSentiment.label)} · ${escapeXml(tradeDate)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${escapeXml(marketSentiment.label)}${payload.decisionInsights?.emotionCycle ? ` · 周期:${escapeXml(payload.decisionInsights.emotionCycle.phaseLabel)}` : ''} · ${escapeXml(tradeDate)}</text>
 
   <!-- Card Top Left: 5-Factor Breakdown -->
   <rect x="44" y="108" width="532" height="356" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="72" y="142" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">市场综合情绪五维拆解</text>
-  <text x="72" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">当前综合得分 ${marketSentiment.score} 分（${escapeXml(marketSentiment.label)}）${payload.decisionInsights?.moneyEffect ? ` · 赚钱效应 ${payload.decisionInsights.moneyEffect.score}分(${escapeXml(payload.decisionInsights.moneyEffect.label)})${payload.decisionInsights.moneyEffect.avgPromotionRatePct !== null ? ` · 均晋级率 ${payload.decisionInsights.moneyEffect.avgPromotionRatePct.toFixed(1)}%` : ''}` : ''}</text>
+  <text x="72" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">综合 ${marketSentiment.score} 分（${escapeXml(marketSentiment.label)}）${payload.decisionInsights?.moneyEffect ? ` · 赚钱效应 ${payload.decisionInsights.moneyEffect.score}分${payload.decisionInsights.moneyEffect.avgPromotionRatePct !== null ? ` · 晋级 ${payload.decisionInsights.moneyEffect.avgPromotionRatePct.toFixed(1)}%` : ''}` : ''}</text>
   <line x1="72" y1="172" x2="532" y2="172" stroke="#F1F5F9" stroke-width="1"/>
   ${factorBars}
 
   <!-- Card Top Right: Consecutive Limit-Up Ladder -->
   <rect x="608" y="108" width="548" height="356" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="636" y="142" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">近 8 个交易日连板天梯</text>
-  <text x="636" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">追踪短线接力高度与梯队断层风险</text>
+  <text x="636" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">${payload.decisionInsights?.smartMoney ? `龙虎榜：${escapeXml(payload.decisionInsights.smartMoney.overallLabel)}（机构${payload.decisionInsights.smartMoney.totalOrgNetWan >= 0 ? '+' : ''}${(payload.decisionInsights.smartMoney.totalOrgNetWan / 10000).toFixed(1)}亿 / 游资${payload.decisionInsights.smartMoney.totalHotMoneyNetWan >= 0 ? '+' : ''}${(payload.decisionInsights.smartMoney.totalHotMoneyNetWan / 10000).toFixed(1)}亿）` : '追踪短线接力高度与梯队断层风险'}</text>
   <text x="1128" y="144" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="#0F172A">最高 ${marketSentiment.maxBoardHeight} 板</text>
   <line x1="636" y1="${chartBaseY}" x2="1128" y2="${chartBaseY}" stroke="#CBD5E1" stroke-width="1"/>
   ${ladderCols}
@@ -522,7 +522,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
   <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
-  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">共评估 ${sectors.length} 个行业板块</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">共评估 ${sectors.length} 个行业板块${payload.decisionInsights?.sectorRotation?.crowdedSectors?.[0] ? ` · 拥挤观察:${escapeXml(payload.decisionInsights.sectorRotation.crowdedSectors[0])}` : ''}</text>
 
   <!-- Main Card: Top 10 Ranked Sectors -->
   <rect x="44" y="104" width="1112" height="614" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -989,7 +989,11 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
     const btText = activeBt
       ? `活跃[${activeBt.label}] T+5胜率${activeBt.winRate5dPct.toFixed(0)}%(n=${activeBt.sampleCount})`
       : '今日无极端信号触发';
-    return [`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, spText, btText]
+    const tr = di.trendRisk;
+    const trText = tr
+      ? `趋势:${tr.modeLabel}(${tr.aboveMa20Count}/${tr.totalIndices}站MA20·上限≤${tr.riskCapPositionPct}%)`
+      : '';
+    return [`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, trText, spText, btText]
       .filter(Boolean)
       .join(' · ');
   })();

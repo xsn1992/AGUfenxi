@@ -6,7 +6,7 @@ interface EmotionCapitalViewProps {
   data: MarketOverviewPayload;
 }
 
-type CapitalTab = 'limit_up' | 'limit_break' | 'dragon_tiger' | 'hot_stocks' | 'anomalies' | 'abnormal';
+type CapitalTab = 'limit_up' | 'limit_down' | 'limit_break' | 'dragon_tiger' | 'hot_stocks' | 'anomalies' | 'abnormal';
 
 export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
   const [subTab, setSubTab] = useState<CapitalTab>('limit_up');
@@ -255,6 +255,195 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
         );
       })()}
 
+      {/* Section 2.3: Emotion Cycle & Next-Day Premium + Smart-Money Consensus & Limit-Down Structure */}
+      {(data.decisionInsights?.emotionCycle || data.decisionInsights?.smartMoney || data.decisionInsights?.limitDownStructure) && (
+        <div className="space-y-6">
+          {data.decisionInsights?.emotionCycle && (() => {
+            const ec = data.decisionInsights.emotionCycle;
+            const pTone =
+              ec.phase === 'main_rise'
+                ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                : ec.phase === 'ebb_tide'
+                  ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+                  : ec.phase === 'climax_diverge'
+                    ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                    : 'bg-slate-50 border-slate-200 text-slate-700';
+            return (
+              <section className="bg-white border border-slate-200 rounded-lg px-5 py-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="font-semibold text-slate-900">短线情绪周期与次日真实溢价</span>
+                    <span className={`px-2 py-0.5 font-semibold rounded-sm border ${pTone}`}>
+                      {ec.phaseLabel}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">{ec.summary}</p>
+                </div>
+                <div className="flex items-center gap-6 shrink-0 lg:border-l lg:border-slate-100 lg:pl-6">
+                  <div>
+                    <div className="text-[11px] text-slate-500">昨涨停开盘溢价</div>
+                    <div className={`text-base font-mono font-semibold tabular-nums ${ec.avgOpenPremiumPct === null ? 'text-slate-400' : getPctColorClass(ec.avgOpenPremiumPct)}`}>
+                      {ec.avgOpenPremiumPct === null ? '次日结算' : `${ec.avgOpenPremiumPct >= 0 ? '+' : ''}${ec.avgOpenPremiumPct.toFixed(2)}%`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">昨涨停收盘溢价</div>
+                    <div className={`text-base font-mono font-semibold tabular-nums ${ec.avgClosePremiumPct === null ? 'text-slate-400' : getPctColorClass(ec.avgClosePremiumPct)}`}>
+                      {ec.avgClosePremiumPct === null ? '次日结算' : `${ec.avgClosePremiumPct >= 0 ? '+' : ''}${ec.avgClosePremiumPct.toFixed(2)}%`}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">断板大跌(&le;-5%)</div>
+                    <div className="text-base font-mono font-semibold tabular-nums text-slate-700">
+                      {ec.brokenBigDropRatePct === null ? '—' : `${ec.brokenBigDropRatePct.toFixed(1)}%`}
+                    </div>
+                  </div>
+                </div>
+              </section>
+            );
+          })()}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+            {data.decisionInsights?.smartMoney && (() => {
+              const sm = data.decisionInsights.smartMoney;
+              const fmtYi = (w: number) => `${w >= 0 ? '+' : ''}${(w / 10000).toFixed(2)}亿`;
+              const fmtWan = (w: number) =>
+                Math.abs(w) >= 10000 ? `${w >= 0 ? '+' : ''}${(w / 10000).toFixed(2)}亿` : `${w >= 0 ? '+' : ''}${w}万`;
+              return (
+                <section className="lg:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+                  <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                    <div>
+                      <h3 className="text-sm font-semibold text-slate-900">机构 vs 游资「资金共识度」</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">{sm.summary}</p>
+                    </div>
+                    <span className="px-2 py-0.5 text-xs font-semibold rounded-sm border bg-slate-50 border-slate-200 text-slate-800 whitespace-nowrap">
+                      {sm.overallLabel}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-3 gap-2.5">
+                    <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-md">
+                      <div className="text-[11px] text-slate-500">机构席位净额</div>
+                      <div className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${getPctColorClass(sm.totalOrgNetWan)}`}>
+                        {fmtYi(sm.totalOrgNetWan)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-md">
+                      <div className="text-[11px] text-slate-500">游资席位净额</div>
+                      <div className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${getPctColorClass(sm.totalHotMoneyNetWan)}`}>
+                        {fmtYi(sm.totalHotMoneyNetWan)}
+                      </div>
+                    </div>
+                    <div className="p-2.5 bg-slate-50 border border-slate-100 rounded-md">
+                      <div className="text-[11px] text-slate-500">龙虎榜总净额</div>
+                      <div className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${getPctColorClass(sm.totalLhbNetWan)}`}>
+                        {fmtYi(sm.totalLhbNetWan)}
+                      </div>
+                    </div>
+                  </div>
+                  {sm.topSectors.length > 0 && (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-xs">
+                        <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                          <tr>
+                            <th className="py-2 pl-3 pr-2 text-left font-medium">方向</th>
+                            <th className="py-2 px-2 text-right font-medium">上榜数</th>
+                            <th className="py-2 px-2 text-right font-medium">机构净额</th>
+                            <th className="py-2 px-2 text-right font-medium">游资净额</th>
+                            <th className="py-2 pl-2 pr-3 text-left font-medium">共识信号</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {sm.topSectors.slice(0, 6).map((sec) => (
+                            <tr key={sec.name} className="hover:bg-slate-50">
+                              <td className="py-2 pl-3 pr-2 font-medium text-slate-900 whitespace-nowrap">{sec.name}</td>
+                              <td className="py-2 px-2 text-right font-mono text-slate-600">{sec.stockCount}只</td>
+                              <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(sec.orgNetWan)}`}>
+                                {fmtWan(sec.orgNetWan)}
+                              </td>
+                              <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(sec.hotMoneyNetWan)}`}>
+                                {fmtWan(sec.hotMoneyNetWan)}
+                              </td>
+                              <td className="py-2 pl-2 pr-3 whitespace-nowrap">
+                                <span
+                                  className={
+                                    sec.consensusLabel === '机构游资共振'
+                                      ? 'text-[#C81E1E] font-semibold'
+                                      : sec.consensusLabel === '双双净卖' || sec.consensusLabel === '单边净卖'
+                                        ? 'text-[#0E7C5A] font-semibold'
+                                        : 'text-slate-600'
+                                  }
+                                >
+                                  {sec.consensusLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </section>
+              );
+            })()}
+
+            {data.decisionInsights?.limitDownStructure && (() => {
+              const ld = data.decisionInsights.limitDownStructure;
+              const badge =
+                ld.pressureLevel === 'severe'
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                  : ld.pressureLevel === 'caution'
+                    ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                    : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]';
+              return (
+                <section className="lg:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-3">
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900">跌停池与核按钮结构</h3>
+                        <p className="text-xs text-slate-500 mt-0.5">识别真实亏钱扩散源与连续跌停抛压</p>
+                      </div>
+                      <span className={`px-2 py-0.5 text-xs font-semibold rounded-sm border whitespace-nowrap ${badge}`}>
+                        {ld.pressureLabel}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                        <div className="text-[11px] text-slate-500">跌停总数</div>
+                        <div className="text-lg font-mono font-semibold tabular-nums text-[#0E7C5A] mt-0.5">
+                          {ld.totalCount} 家
+                        </div>
+                      </div>
+                      <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                        <div className="text-[11px] text-slate-500">连续跌停</div>
+                        <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                          {ld.consecutiveCount} 家
+                          <span className="text-[11px] font-normal text-slate-400 ml-1">最高{ld.maxConsecutiveDays}</span>
+                        </div>
+                      </div>
+                      <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                        <div className="text-[11px] text-slate-500">高位/高换手核按钮</div>
+                        <div className="text-lg font-mono font-semibold tabular-nums text-[#C81E1E] mt-0.5">
+                          {ld.highBoardCrashCount} 家
+                        </div>
+                      </div>
+                      <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                        <div className="text-[11px] text-slate-500">深跌(&le;-9.5%)</div>
+                        <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                          {ld.bigDropCount} 家
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed pt-2 border-t border-slate-100">
+                    {ld.summary}
+                  </p>
+                </section>
+              );
+            })()}
+          </div>
+        </div>
+      )}
+
       {/* Section 2.5: Limit-Break Risk Warning + Anomaly Catalyst Keywords */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
@@ -366,6 +555,7 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
             {(
               [
                 { key: 'limit_up', label: `涨停池 (${data.limitUpPool.length})` },
+                { key: 'limit_down', label: `跌停池 (${data.limitDownPool?.length || 0})` },
                 { key: 'limit_break', label: `炸板池 (${data.limitBreakPool.length})` },
                 { key: 'dragon_tiger', label: `龙虎榜 (${data.dragonTigerList.length})` },
                 { key: 'hot_stocks', label: `热股榜 (${data.hotStocks.length})` },
@@ -423,6 +613,56 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
                     <td className="py-2.5 pl-2 pr-5 text-xs text-slate-600">{st.reason}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          )}
+
+          {subTab === 'limit_down' && (
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 pl-5 pr-2 text-left font-medium">股票</th>
+                  <th className="py-2.5 px-2 text-right font-medium">涨跌幅</th>
+                  <th className="py-2.5 px-2 text-left font-medium">连跌</th>
+                  <th className="py-2.5 px-2 text-right font-medium">开板次数</th>
+                  <th className="py-2.5 px-2 text-right font-medium">换手率</th>
+                  <th className="py-2.5 px-2 text-right font-medium">成交额</th>
+                  <th className="py-2.5 pl-2 pr-5 text-left font-medium">备注</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {(!data.limitDownPool || data.limitDownPool.length === 0) ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
+                      当前暂无跌停个股明细。
+                    </td>
+                  </tr>
+                ) : (
+                  data.limitDownPool.map((st) => (
+                    <tr key={st.thscode} className="hover:bg-slate-50">
+                      <td className="py-2.5 pl-5 pr-2 whitespace-nowrap">
+                        <span className="font-medium text-slate-900">{st.name}</span>{' '}
+                        <span className="text-[11px] font-mono text-slate-400">{st.thscode}</span>
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0E7C5A] whitespace-nowrap">
+                        {st.pctChange.toFixed(2)}%
+                      </td>
+                      <td className="py-2.5 px-2 text-xs font-medium text-slate-700 whitespace-nowrap">
+                        {st.continueText || `${st.continueDays}天`}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {st.openTimes} 次
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {st.turnoverRatioPct.toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {st.turnoverYi.toFixed(2)}亿
+                      </td>
+                      <td className="py-2.5 pl-2 pr-5 text-xs text-slate-500">{st.reason || '—'}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}

@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import type { ConceptScore, DecisionInsightsPayload, SectorCategory, SectorScore } from '../types/market';
+import type {
+  ConceptScore,
+  DecisionInsightsPayload,
+  SectorCategory,
+  SectorRotationItem,
+  SectorRotationSummary,
+  SectorScore,
+} from '../types/market';
 import { FactorBreakdownBars, getPctColorClass } from './Charts';
 
 interface SectorsViewProps {
@@ -9,6 +16,109 @@ interface SectorsViewProps {
   selectedSectorCode: string | null;
   onSelectSectorCode: (code: string) => void;
   decisionInsights?: DecisionInsightsPayload;
+}
+
+function quadStyle(q: SectorRotationItem['quadrant']): { fill: string; text: string; bg: string; border: string } {
+  switch (q) {
+    case 'leading':
+      return { fill: '#C81E1E', text: 'text-[#C81E1E]', bg: 'bg-[#FEF2F2]', border: 'border-[#FECACA]' };
+    case 'improving':
+      return { fill: '#2563EB', text: 'text-[#1D4ED8]', bg: 'bg-[#EFF6FF]', border: 'border-[#BFDBFE]' };
+    case 'weakening':
+      return { fill: '#D97706', text: 'text-[#B45309]', bg: 'bg-[#FFFBEB]', border: 'border-[#FDE68A]' };
+    case 'lagging':
+      return { fill: '#0E7C5A', text: 'text-[#0E7C5A]', bg: 'bg-[#F0FDF4]', border: 'border-[#BBF7D0]' };
+  }
+}
+
+function SectorRotationChart({
+  rotation,
+  onSelectCode,
+}: {
+  rotation: SectorRotationSummary;
+  onSelectCode: (code: string) => void;
+}) {
+  const W = 540;
+  const H = 310;
+  const padL = 44;
+  const padR = 22;
+  const padT = 24;
+  const padB = 34;
+  const pw = W - padL - padR;
+  const ph = H - padT - padB;
+
+  const xs = rotation.items.map((i) => i.relMomentum20dPct);
+  const ys = rotation.items.map((i) => i.relMomentum5dPct);
+  const maxX = Math.max(4, ...xs.map((v) => Math.abs(v))) * 1.15;
+  const maxY = Math.max(3, ...ys.map((v) => Math.abs(v))) * 1.18;
+
+  const xOf = (v: number) => padL + ((v + maxX) / (2 * maxX)) * pw;
+  const yOf = (v: number) => padT + (1 - (v + maxY) / (2 * maxY)) * ph;
+  const zx = xOf(0);
+  const zy = yOf(0);
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-auto block" role="img" aria-label="行业轮动四象限图">
+      {/* Quadrant backgrounds */}
+      <rect x={zx} y={padT} width={padL + pw - zx} height={zy - padT} fill="#FEF2F2" fillOpacity="0.45" />
+      <rect x={padL} y={padT} width={zx - padL} height={zy - padT} fill="#EFF6FF" fillOpacity="0.45" />
+      <rect x={zx} y={zy} width={padL + pw - zx} height={padT + ph - zy} fill="#FFFBEB" fillOpacity="0.45" />
+      <rect x={padL} y={zy} width={zx - padL} height={padT + ph - zy} fill="#F0FDF4" fillOpacity="0.45" />
+
+      {/* Outer frame & zero axes */}
+      <rect x={padL} y={padT} width={pw} height={ph} fill="none" stroke="#E2E8F0" strokeWidth="1" />
+      <line x1={zx} y1={padT} x2={zx} y2={padT + ph} stroke="#94A3B8" strokeWidth="1" strokeDasharray="3 3" />
+      <line x1={padL} y1={zy} x2={padL + pw} y2={zy} stroke="#94A3B8" strokeWidth="1" strokeDasharray="3 3" />
+
+      {/* Quadrant labels */}
+      <text x={padL + pw - 8} y={padT + 14} textAnchor="end" fontSize="10.5" fontWeight="600" fill="#B91C1C">趋势领涨</text>
+      <text x={padL + 8} y={padT + 14} textAnchor="start" fontSize="10.5" fontWeight="600" fill="#1D4ED8">低位启动</text>
+      <text x={padL + pw - 8} y={padT + ph - 8} textAnchor="end" fontSize="10.5" fontWeight="600" fill="#B45309">高位拥挤/转弱</text>
+      <text x={padL + 8} y={padT + ph - 8} textAnchor="start" fontSize="10.5" fontWeight="600" fill="#0E7C5A">走弱滞后</text>
+
+      {/* Axis captions */}
+      <text x={padL + pw / 2} y={H - 8} textAnchor="middle" fontSize="10" fill="#64748B">
+        20日相对上证强弱 (%)
+      </text>
+      <text
+        x={13}
+        y={padT + ph / 2}
+        textAnchor="middle"
+        fontSize="10"
+        fill="#64748B"
+        transform={`rotate(-90 13 ${padT + ph / 2})`}
+      >
+        5日相对强弱 (%)
+      </text>
+
+      {/* Dots */}
+      {rotation.items.slice(0, 16).map((item, idx) => {
+        const cx = xOf(item.relMomentum20dPct);
+        const cy = yOf(item.relMomentum5dPct);
+        const r = Math.max(4.5, Math.min(11, 3.8 + item.turnoverSharePct * 0.9));
+        const st = quadStyle(item.quadrant);
+        const showLabel = idx < 10 || item.crowdingLevel === '过热拥挤';
+        const tx = cx > padL + pw - 62 ? cx - r - 3 : cx + r + 3;
+        const anchor = cx > padL + pw - 62 ? 'end' : 'start';
+        return (
+          <g
+            key={item.thscode}
+            className="cursor-pointer"
+            onClick={() => onSelectCode(item.thscode)}
+          >
+            <circle cx={cx} cy={cy} r={r} fill={st.fill} fillOpacity="0.72" stroke="#FFFFFF" strokeWidth="1.2">
+              <title>{`${item.name} · 20日相对${item.relMomentum20dPct >= 0 ? '+' : ''}${item.relMomentum20dPct}% · 5日相对${item.relMomentum5dPct >= 0 ? '+' : ''}${item.relMomentum5dPct}% · 成交占比${item.turnoverSharePct}%`}</title>
+            </circle>
+            {showLabel && (
+              <text x={tx} y={cy + 3.5} textAnchor={anchor} fontSize="10" fontWeight="500" fill="#1E293B">
+                {item.name.length > 5 ? item.name.slice(0, 5) : item.name}
+              </text>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
 }
 
 type FilterKey = 'all' | SectorCategory;
@@ -54,6 +164,84 @@ export function SectorsView({
 
   return (
     <div className="space-y-4">
+      {/* Sector Rotation 4-Quadrant & Crowding Panel */}
+      {decisionInsights?.sectorRotation && (() => {
+        const rot = decisionInsights.sectorRotation;
+        return (
+          <section className="bg-white border border-slate-200 rounded-lg p-5">
+            <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">行业轮动四象限与成交拥挤度预警</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{rot.summary}</p>
+              </div>
+              <span className="text-[11px] font-mono text-slate-400">
+                气泡大小 = 占两市成交比 · 历史覆盖 {rot.historyCount} 行业
+              </span>
+            </div>
+            <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 mt-3 items-center">
+              <div className="xl:col-span-6">
+                <SectorRotationChart rotation={rot} onSelectCode={onSelectSectorCode} />
+              </div>
+              <div className="xl:col-span-6 overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                    <tr>
+                      <th className="py-2 pl-3 pr-2 text-left font-medium">板块</th>
+                      <th className="py-2 px-2 text-left font-medium">象限</th>
+                      <th className="py-2 px-2 text-right font-medium">5日相对</th>
+                      <th className="py-2 px-2 text-right font-medium">20日相对</th>
+                      <th className="py-2 px-2 text-right font-medium">成交占比</th>
+                      <th className="py-2 pl-2 pr-3 text-left font-medium">拥挤度</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {rot.items.slice(0, 8).map((item) => {
+                      const qs = quadStyle(item.quadrant);
+                      return (
+                        <tr
+                          key={item.thscode}
+                          onClick={() => onSelectSectorCode(item.thscode)}
+                          className="hover:bg-slate-50 cursor-pointer"
+                        >
+                          <td className="py-2 pl-3 pr-2 font-medium text-slate-900 whitespace-nowrap">{item.name}</td>
+                          <td className="py-2 px-2 whitespace-nowrap">
+                            <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-xs border ${qs.bg} ${qs.border} ${qs.text}`}>
+                              {item.quadrantLabel}
+                            </span>
+                          </td>
+                          <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(item.relMomentum5dPct)}`}>
+                            {item.relMomentum5dPct >= 0 ? '+' : ''}
+                            {item.relMomentum5dPct.toFixed(1)}%
+                          </td>
+                          <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(item.relMomentum20dPct)}`}>
+                            {item.relMomentum20dPct >= 0 ? '+' : ''}
+                            {item.relMomentum20dPct.toFixed(1)}%
+                          </td>
+                          <td className="py-2 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                            {item.turnoverSharePct.toFixed(2)}%
+                          </td>
+                          <td
+                            className={`py-2 pl-2 pr-3 whitespace-nowrap ${
+                              item.crowdingLevel === '过热拥挤'
+                                ? 'text-[#C81E1E] font-semibold'
+                                : item.crowdingLevel === '活跃放量'
+                                  ? 'text-[#B45309]'
+                                  : 'text-slate-500'
+                            }`}
+                          >
+                            {item.crowdingLevel}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Toolbar */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit">

@@ -492,7 +492,7 @@ export function buildDouyinSentimentSvg(payload: MarketOverviewPayload): string 
   const chrome = buildChrome({
     title: '市场情绪温度与连板梯队',
     rightTop: `${marketSentiment.score} 分`,
-    rightBottom: `${marketSentiment.label} · ${shortDateCn(tradeDate)}`,
+    rightBottom: `${marketSentiment.label}${payload.decisionInsights?.emotionCycle ? ` · 周期:${payload.decisionInsights.emotionCycle.phaseLabel}` : ''} · ${shortDateCn(tradeDate)}`,
     pageTag: 'DOUYIN 02 / 05',
   });
 
@@ -612,7 +612,7 @@ export function buildDouyinSectorsSvg(payload: MarketOverviewPayload): string {
   const chrome = buildChrome({
     title: '行业板块五维活跃度评分',
     rightTop: shortDateCn(tradeDate),
-    rightBottom: `共统计 ${sectors.length} 个行业板块`,
+    rightBottom: `共统计 ${sectors.length} 个行业板块${payload.decisionInsights?.sectorRotation?.crowdedSectors?.[0] ? ` · 活跃集中:${trunc(payload.decisionInsights.sectorRotation.crowdedSectors[0], 6)}` : ''}`,
     pageTag: 'DOUYIN 03 / 05',
   });
 
@@ -979,7 +979,9 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
     const spPart = sp ? `5日${sp.winner5d}` : '';
     const activeBt = di.backtest.stats.find((s) => s.isActiveToday && s.sampleCount > 0);
     const btPart = activeBt ? `历史T+5收涨${activeBt.winRate5dPct.toFixed(0)}%` : '无极端信号';
-    return sanitizeDouyinText([`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, spPart, btPart].filter(Boolean).join(' · '));
+    const tr = di.trendRisk;
+    const trPart = tr ? `趋势:${tr.modeLabel}(MA20上方${tr.aboveMa20Count}/${tr.totalIndices})` : '';
+    return sanitizeDouyinText([`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, trPart, spPart, btPart].filter(Boolean).join(' · '));
   })())}</text>
   <line x1="64" y1="974" x2="1016" y2="974" stroke="#E2E8F0" stroke-width="1"/>
   <text x="76" y="990" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">指数</text>
