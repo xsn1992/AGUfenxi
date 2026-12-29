@@ -24,7 +24,9 @@ import {
   validateDingTalkWebhook,
 } from './src/lib/quantEngine';
 import {
+  buildConceptsCardSvg,
   buildOverviewCardSvg,
+  buildPositionsCardSvg,
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from './src/lib/reportCardSvg';
@@ -80,12 +82,18 @@ function attachChartImagesToMarkdown(
   const overviewImg = `${baseUrl}/api/charts/overview/${tradeDate}.png?v=${ts}`;
   const sentimentImg = `${baseUrl}/api/charts/sentiment/${tradeDate}.png?v=${ts}`;
   const sectorsImg = `${baseUrl}/api/charts/sectors/${tradeDate}.png?v=${ts}`;
+  const conceptsImg = `${baseUrl}/api/charts/concepts/${tradeDate}.png?v=${ts}`;
+  const positionsImg = `${baseUrl}/api/charts/positions/${tradeDate}.png?v=${ts}`;
   const imagesBlock = [
     `![A股收盘总览](${overviewImg})`,
     '',
     `![市场综合情绪拆解与近8个交易日连板天梯](${sentimentImg})`,
     '',
     `![行业板块五维量化评分](${sectorsImg})`,
+    '',
+    `![概念题材热度与炸板大面监控](${conceptsImg})`,
+    '',
+    `![顶底量化定位与阶梯仓位分布](${positionsImg})`,
     '',
     '---',
     '',
@@ -147,7 +155,7 @@ async function runDailyPipeline(params: {
     markdown: imgResult.finalMarkdown,
   });
 
-  const detailMsg = imgResult.reason ? `${sendRes.message}（${imgResult.reason}）` : imgResult.attached ? `${sendRes.message}（已附总览、情绪天梯与板块评分三图）` : sendRes.message;
+  const detailMsg = imgResult.reason ? `${sendRes.message}（${imgResult.reason}）` : imgResult.attached ? `${sendRes.message}（已附总览、情绪天梯、板块评分、概念炸板与顶底仓位五图）` : sendRes.message;
 
   const logs = appendPushLog({
     id: `push-${params.trigger}-${Date.now()}`,
@@ -184,7 +192,13 @@ async function startServer() {
     try {
       const kind = req.params.kind as ChartKind;
       const file = req.params.file;
-      if (kind !== 'overview' && kind !== 'sentiment' && kind !== 'sectors') {
+      if (
+        kind !== 'overview' &&
+        kind !== 'sentiment' &&
+        kind !== 'sectors' &&
+        kind !== 'concepts' &&
+        kind !== 'positions'
+      ) {
         res.status(404).json({ error: '无效的图表类型' });
         return;
       }
@@ -202,7 +216,11 @@ async function startServer() {
             ? buildOverviewCardSvg(overview)
             : kind === 'sentiment'
               ? buildSentimentCardSvg(overview)
-              : buildSectorsCardSvg(overview);
+              : kind === 'sectors'
+                ? buildSectorsCardSvg(overview)
+                : kind === 'concepts'
+                  ? buildConceptsCardSvg(overview)
+                  : buildPositionsCardSvg(overview);
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.send(svg);
@@ -252,7 +270,7 @@ async function startServer() {
         report = buildDefaultAnalysisReport(overview);
       }
 
-      // Keep all 3 rendered PNG charts fresh for the new report
+      // Keep all 5 rendered PNG charts fresh for the new report
       await renderAllReportCharts(overview, true).catch(() => undefined);
 
       const reports = saveReport(report);
@@ -375,7 +393,7 @@ async function startServer() {
       const finalMsg = imgResult.reason
         ? `${result.message}（${imgResult.reason}）`
         : imgResult.attached
-          ? `${result.message}（已附带总览与情绪拆解图）`
+          ? `${result.message}（已附带五张高清收评图）`
           : result.message;
 
       const logs = appendPushLog({

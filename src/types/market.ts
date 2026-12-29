@@ -181,6 +181,146 @@ export interface MarketSentimentOverall {
   }[];
 }
 
+export interface LimitBreakStock {
+  thscode: string;
+  name: string;
+  lastPrice: number;
+  pctChange: number;
+  drawdownFromLimitPct: number;
+  openTimes: number;
+  firstSealTime: string | null;
+  lastSealTime: string | null;
+  turnoverRatioPct: number;
+  turnoverYi: number;
+}
+
+export interface LimitBreakSummary {
+  count: number;
+  avgPctChange: number;
+  avgDrawdownPct: number;
+  bigLossCount: number;
+  brokenRatePct: number;
+  riskLevel: 'mild' | 'caution' | 'severe';
+  riskLabel: '温和可控' | '分歧偏大' | '大面蔓延';
+  note: string;
+}
+
+export interface ConceptScore {
+  thscode: string;
+  name: string;
+  pctChange: number;
+  turnoverYi: number;
+  score: number;
+  limitUpMatches: number;
+  lhbNetWan: number;
+  anomalyKeywords: string[];
+  focusStocks: string[];
+}
+
+export interface StockAnomalyItem {
+  thscode: string;
+  name: string;
+  tagName: string;
+  analysisContent: string;
+  keywords: string[];
+}
+
+export interface AnomalyKeywordStat {
+  keyword: string;
+  count: number;
+  sampleStocks: string[];
+  sampleTag: string;
+}
+
+export type TopBottomStage =
+  | 'deep_bottom'
+  | 'accumulation'
+  | 'balanced'
+  | 'distribution'
+  | 'top_alert';
+
+export interface PricePositionZone {
+  id: 'deep_bottom' | 'accumulation' | 'balanced' | 'distribution' | 'top_alert';
+  label: string;
+  actionLabel: string;
+  minPrice: number;
+  maxPrice: number;
+  rangeText: string;
+  targetTotalPct: number; // Recommended cumulative position % in this zone (0..100)
+  stepActionPct: number; // +add or -trim delta vs neutral anchor
+  isCurrent: boolean;
+  tone: 'buy_strong' | 'buy' | 'hold' | 'trim' | 'sell';
+  note: string;
+}
+
+export interface TopBottomTechnicals {
+  barsUsed: number;
+  ma5: number;
+  ma10: number;
+  ma20: number;
+  ma60: number | null;
+  bias20Pct: number;
+  bias60Pct: number | null;
+  rsi14: number;
+  bollUpper: number;
+  bollMid: number;
+  bollLower: number;
+  bollPercentB: number; // 0 = lower band, 1 = upper band
+  macdDif: number;
+  macdDea: number;
+  macdHist: number;
+  macdSignal: 'golden_turn' | 'bull_expand' | 'death_turn' | 'bear_expand';
+  macdSignalLabel: string;
+  atr14: number;
+  rangeLow: number;
+  rangeHigh: number;
+  pricePercentile: number; // 0..100 within lookback window
+}
+
+export interface IndexTopBottomAnalysis {
+  thscode: string;
+  name: string;
+  shortName: string;
+  lastPrice: number;
+  pctChange: number;
+  stage: TopBottomStage;
+  stageLabel: string;
+  riskPositionScore: number; // 0 (极度低估底部) .. 100 (极度过热顶部)
+  opportunityScore: number; // 100 - riskPositionScore
+  suggestedPositionPct: number;
+  suggestedPositionBand: string;
+  bottomAnchor: number;
+  topAnchor: number;
+  technicals: TopBottomTechnicals;
+  signals: {
+    name: string;
+    reading: string;
+    bias: 'bottom' | 'neutral' | 'top';
+  }[];
+  zones: PricePositionZone[];
+  historySeries: {
+    date: string;
+    close: number;
+    ma20: number | null;
+    ma60: number | null;
+    bollUpper: number | null;
+    bollLower: number | null;
+  }[];
+  verdict: string;
+}
+
+export interface TopBottomPayload {
+  tradeDate: string;
+  primaryIndexCode: string;
+  overallStage: TopBottomStage;
+  overallStageLabel: string;
+  overallRiskScore: number; // 0..100 (higher = nearer top)
+  recommendedTotalPositionPct: number;
+  recommendedTotalPositionBand: string;
+  summary: string;
+  indices: IndexTopBottomAnalysis[];
+}
+
 export interface MarketOverviewPayload {
   tradeDate: string;
   updatedAt: string;
@@ -193,11 +333,17 @@ export interface MarketOverviewPayload {
   limitStats: MarketLimitStats;
   ladder: LimitLadderDay[];
   sectors: SectorScore[];
+  concepts: ConceptScore[];
   limitUpPool: LimitUpStock[];
+  limitBreakPool: LimitBreakStock[];
+  limitBreakSummary: LimitBreakSummary;
   dragonTigerList: DragonTigerStock[];
   hotStocks: HotStock[];
+  anomalies: StockAnomalyItem[];
+  anomalyKeywords: AnomalyKeywordStat[];
   abnormalMonitors: { thscode: string; name: string; label: string }[];
   forecast: TomorrowForecast;
+  topBottom: TopBottomPayload;
 }
 
 export interface DeepAnalysisReport {

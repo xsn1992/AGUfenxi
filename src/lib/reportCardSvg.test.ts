@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildConceptsCardSvg,
   buildOverviewCardSvg,
+  buildPositionsCardSvg,
   buildSectorsCardSvg,
   buildSentimentCardSvg,
   escapeXml,
@@ -51,6 +53,27 @@ test('buildSectorsCardSvg renders 5-factor sector rankings with masked stock nam
   assert.ok(svg.includes('行业板块五维量化评分'));
   assert.ok(svg.includes('弱势回避板块'));
   assert.ok(svg.includes('**'));
+  assert.ok(!svg.includes('NaN'));
+});
+
+test('buildConceptsCardSvg renders concepts, limit breaks, and anomaly keywords with masked stock names', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const svg = buildConceptsCardSvg(payload);
+  assert.ok(svg.startsWith('<?xml version="1.0"'));
+  assert.ok(svg.includes('概念题材热度与炸板大面监控'));
+  assert.ok(svg.includes('炸板池明细与“大面率”预警'));
+  assert.ok(svg.includes('今日个股异动催化热词 TOP 6'));
+  assert.ok(svg.includes('**'));
+  assert.ok(!svg.includes('NaN'));
+});
+
+test('buildPositionsCardSvg renders price channel, 5-zone position ladder, and 8-index matrix without NaN', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const svg = buildPositionsCardSvg(payload);
+  assert.ok(svg.startsWith('<?xml version="1.0"'));
+  assert.ok(svg.includes('顶底量化定位与阶梯仓位分布'));
+  assert.ok(svg.includes('点位阶梯仓位分布图'));
+  assert.ok(svg.includes('八大核心指数顶底位置与建议仓位总览'));
   assert.ok(!svg.includes('NaN'));
 });
 

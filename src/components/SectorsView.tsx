@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import type { SectorCategory, SectorScore } from '../types/market';
+import type { ConceptScore, SectorCategory, SectorScore } from '../types/market';
 import { FactorBreakdownBars, getPctColorClass } from './Charts';
 
 interface SectorsViewProps {
   sectors: SectorScore[];
+  concepts: ConceptScore[];
   selectedSectorCode: string | null;
   onSelectSectorCode: (code: string) => void;
 }
@@ -20,7 +21,12 @@ const FILTER_OPTIONS: { key: FilterKey; label: string }[] = [
   { key: 'risk_avoid', label: '风险回避' },
 ];
 
-export function SectorsView({ sectors, selectedSectorCode, onSelectSectorCode }: SectorsViewProps) {
+export function SectorsView({
+  sectors,
+  concepts,
+  selectedSectorCode,
+  onSelectSectorCode,
+}: SectorsViewProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('score');
@@ -232,6 +238,92 @@ export function SectorsView({ sectors, selectedSectorCode, onSelectSectorCode }:
           )}
         </aside>
       </div>
+
+      {/* Hot Concept Index Scoring Section */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">同花顺热点概念题材综合评分</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              基于涨停池与龙虎榜个股官方所属概念反查并剔除泛化标签，评估题材共振热度（共 {concepts.length} 个活跃概念）
+            </p>
+          </div>
+          <span className="text-xs text-slate-400">数据源：ths-index-list-by-stock + 概念指数快照</span>
+        </div>
+
+        {concepts.length === 0 ? (
+          <div className="p-8 text-center text-sm text-slate-500">
+            当前暂无有效热点概念指数数据。
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 pl-5 pr-2 text-left font-medium whitespace-nowrap">排名 / 概念题材</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">涨跌幅</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">成交额</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">涨停共振</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">龙虎净额</th>
+                  <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">异动催化词</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">综合评分</th>
+                  <th className="py-2.5 pl-2 pr-5 text-left font-medium whitespace-nowrap">前排锚点个股</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {concepts.map((c, idx) => {
+                  const lhbWan = c.lhbNetWan;
+                  const lhbText =
+                    Math.abs(lhbWan) >= 10000
+                      ? `${lhbWan >= 0 ? '+' : ''}${(lhbWan / 10000).toFixed(2)}亿`
+                      : `${lhbWan >= 0 ? '+' : ''}${Math.round(lhbWan)}万`;
+                  return (
+                    <tr key={c.thscode} className="hover:bg-slate-50 transition-colors">
+                      <td className="py-3 pl-5 pr-2 whitespace-nowrap">
+                        <div className="flex items-center gap-2.5">
+                          <span
+                            className={`inline-flex items-center justify-center w-5 h-5 rounded-xs font-mono text-[11px] font-semibold ${
+                              idx < 3 ? 'bg-[#C81E1E] text-white' : 'bg-slate-200 text-slate-700'
+                            }`}
+                          >
+                            {idx + 1}
+                          </span>
+                          <div>
+                            <div className="font-medium text-slate-900">{c.name}</div>
+                            <div className="text-[11px] font-mono text-slate-400">{c.thscode}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className={`py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(c.pctChange)}`}>
+                        {c.pctChange >= 0 ? '+' : ''}
+                        {c.pctChange.toFixed(2)}%
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {c.turnoverYi.toFixed(1)}亿
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {c.limitUpMatches} 只
+                      </td>
+                      <td className={`py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(lhbWan)}`}>
+                        {lhbText}
+                      </td>
+                      <td className="py-3 px-2 text-xs text-slate-600">
+                        {c.anomalyKeywords.length > 0 ? c.anomalyKeywords.slice(0, 3).join(' · ') : '—'}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                        {c.score}
+                      </td>
+                      <td className="py-3 pl-2 pr-5 text-xs text-slate-600">
+                        {c.focusStocks.length > 0 ? c.focusStocks.slice(0, 3).join('、') : '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

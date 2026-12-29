@@ -3,19 +3,26 @@ import type {
   HistoricalBar,
   HotStock,
   IndexRaw,
+  LimitBreakStock,
   LimitLadderDay,
   LimitUpStock,
   MarketLimitStats,
   SectorRaw,
+  StockAnomalyItem,
 } from '../src/types/market';
 
 function makeRecentCurve(endClose: number, pctToday: number, drift: number[]): HistoricalBar[] {
-  const dates = [
-    '2026-12-03', '2026-12-04', '2026-12-07', '2026-12-08', '2026-12-09',
-    '2026-12-10', '2026-12-11', '2026-12-14', '2026-12-15', '2026-12-16',
-    '2026-12-17', '2026-12-18', '2026-12-21', '2026-12-22', '2026-12-23',
-    '2026-12-24', '2026-12-25', '2026-12-28',
-  ];
+  const dates: string[] = [];
+  const cursor = new Date('2026-12-28T07:00:00Z');
+  while (dates.length < 70) {
+    const dow = cursor.getUTCDay();
+    if (dow !== 0 && dow !== 6) {
+      dates.push(cursor.toISOString().slice(0, 10));
+    }
+    cursor.setUTCDate(cursor.getUTCDate() - 1);
+  }
+  dates.reverse();
+
   const closes = new Array<number>(dates.length);
   closes[dates.length - 1] = endClose;
   for (let i = dates.length - 2; i >= 0; i--) {
@@ -48,11 +55,16 @@ export function buildSeedMarketInput(): {
   dataSourceNote: string;
   indices: IndexRaw[];
   sectors: SectorRaw[];
+  conceptSnapshots: SectorRaw[];
+  stockConceptMap: Map<string, string[]>;
+  stockIndustryMap: Map<string, string[]>;
   limitStats: MarketLimitStats;
   ladder: LimitLadderDay[];
   limitUpPool: LimitUpStock[];
+  limitBreakPool: LimitBreakStock[];
   dragonTigerList: DragonTigerStock[];
   hotStocks: HotStock[];
+  anomalies: StockAnomalyItem[];
   abnormalMonitors: { thscode: string; name: string; label: string }[];
 } {
   const driftA = [0.62, 0.84, 0.35, -0.42, -0.78, -0.31, 0.48, 0.91, 0.55, 0.24, -0.36, -0.65, -0.22, 0.54, 0.38, -0.18, -0.11];
@@ -209,17 +221,74 @@ export function buildSeedMarketInput(): {
     { thscode: '002146.SZ', name: '荣盛发展', label: '严重异动' },
   ];
 
+  const limitBreakPool: LimitBreakStock[] = [
+    { thscode: '002467.SZ', name: '二六三', lastPrice: 6.14, pctChange: -3.91, drawdownFromLimitPct: 13.91, openTimes: 4, firstSealTime: '09:38', lastSealTime: '10:42', turnoverRatioPct: 18.4, turnoverYi: 14.2 },
+    { thscode: '600410.SH', name: '华胜天成', lastPrice: 9.81, pctChange: -0.91, drawdownFromLimitPct: 10.91, openTimes: 3, firstSealTime: '09:44', lastSealTime: '11:10', turnoverRatioPct: 21.7, turnoverYi: 24.8 },
+    { thscode: '002086.SZ', name: '东方海洋', lastPrice: 3.12, pctChange: 2.30, drawdownFromLimitPct: 7.70, openTimes: 3, firstSealTime: '10:02', lastSealTime: '13:35', turnoverRatioPct: 26.5, turnoverYi: 19.6 },
+    { thscode: '003040.SZ', name: '楚天龙', lastPrice: 17.52, pctChange: 6.47, drawdownFromLimitPct: 3.53, openTimes: 2, firstSealTime: '09:51', lastSealTime: '14:12', turnoverRatioPct: 15.8, turnoverYi: 12.1 },
+    { thscode: '002384.SZ', name: '东山精密', lastPrice: 28.90, pctChange: 4.15, drawdownFromLimitPct: 5.85, openTimes: 2, firstSealTime: '10:15', lastSealTime: '13:08', turnoverRatioPct: 9.3, turnoverYi: 28.4 },
+    { thscode: '300379.SZ', name: '东方通', lastPrice: 16.40, pctChange: 8.60, drawdownFromLimitPct: 11.40, openTimes: 1, firstSealTime: '10:28', lastSealTime: '11:20', turnoverRatioPct: 14.2, turnoverYi: 11.7 },
+  ];
+
+  const conceptSnapshots: SectorRaw[] = [
+    { thscode: '886069.TI', name: 'AI算力', lastPrice: 1425.6, pctChange: 2.45, openPrice: 1392.1, highPrice: 1438.2, lowPrice: 1389.0, turnoverYi: 685.2 },
+    { thscode: '885978.TI', name: '信创', lastPrice: 1184.2, pctChange: 1.92, openPrice: 1160.5, highPrice: 1196.8, lowPrice: 1158.4, turnoverYi: 421.6 },
+    { thscode: '885738.TI', name: '商业航天', lastPrice: 1562.4, pctChange: 2.18, openPrice: 1528.0, highPrice: 1575.3, lowPrice: 1522.1, turnoverYi: 318.4 },
+    { thscode: '885914.TI', name: '数字货币', lastPrice: 1096.8, pctChange: 1.54, openPrice: 1078.2, highPrice: 1108.5, lowPrice: 1072.0, turnoverYi: 276.9 },
+    { thscode: '885571.TI', name: 'PCB概念', lastPrice: 1318.5, pctChange: 1.36, openPrice: 1296.4, highPrice: 1326.0, lowPrice: 1292.7, turnoverYi: 294.5 },
+    { thscode: '885865.TI', name: '数据要素', lastPrice: 982.4, pctChange: 0.85, openPrice: 974.1, highPrice: 991.2, lowPrice: 969.5, turnoverYi: 215.3 },
+    { thscode: '885936.TI', name: '网络安全', lastPrice: 1142.0, pctChange: 1.72, openPrice: 1119.3, highPrice: 1150.8, lowPrice: 1116.0, turnoverYi: 198.7 },
+    { thscode: '885651.TI', name: '稀土永磁', lastPrice: 1245.1, pctChange: 0.64, openPrice: 1236.2, highPrice: 1258.4, lowPrice: 1231.0, turnoverYi: 174.2 },
+  ];
+
+  const stockConceptMap = new Map<string, string[]>([
+    ['002212.SZ', ['886069.TI', '885978.TI', '885936.TI', 'AI算力', '信创', '网络安全']],
+    ['603115.SH', ['886069.TI', 'AI算力']],
+    ['688635.SH', ['885738.TI', '商业航天']],
+    ['603261.SH', ['885738.TI', '商业航天']],
+    ['603256.SH', ['885571.TI', 'PCB概念']],
+    ['002235.SZ', ['885865.TI', '885978.TI', '数据要素', '信创']],
+    ['002104.SZ', ['885914.TI', '885936.TI', '数字货币', '网络安全']],
+    ['003040.SZ', ['885914.TI', '数字货币']],
+    ['002645.SZ', ['885651.TI', '稀土永磁']],
+    ['000158.SZ', ['886069.TI', '885978.TI', 'AI算力', '信创']],
+  ]);
+
+  const stockIndustryMap = new Map<string, string[]>([
+    ['002212.SZ', ['计算机设备']],
+    ['688635.SH', ['通信设备']],
+    ['603261.SH', ['军工装备']],
+    ['603256.SH', ['电子化学品']],
+    ['603115.SH', ['元件']],
+    ['603595.SH', ['半导体']],
+    ['002645.SZ', ['小金属']],
+  ]);
+
+  const anomalies: StockAnomalyItem[] = [
+    { thscode: '002212.SZ', name: '天融信', tagName: '涨停', analysisContent: '网络安全与AI算力信创共振拉升封板', keywords: ['AI算力', '网络安全', '信创'] },
+    { thscode: '688635.SH', name: '长进光子', tagName: '大涨', analysisContent: '特种光纤与商业航天订单预期催化', keywords: ['商业航天', '光纤概念'] },
+    { thscode: '603256.SH', name: '宏和科技', tagName: '涨停', analysisContent: '电子布涨价预期及回购利好推动', keywords: ['PCB概念', '电子布'] },
+    { thscode: '002104.SZ', name: '恒宝股份', tagName: '涨停', analysisContent: '数字货币及抗量子密码概念活跃', keywords: ['数字货币', '网络安全'] },
+    { thscode: '002235.SZ', name: '安妮股份', tagName: '涨停', analysisContent: '数据要素与信创方向资金回流', keywords: ['数据要素', '信创'] },
+    { thscode: '603115.SH', name: '海星股份', tagName: '涨停', analysisContent: 'AI算力服务器带动电极箔需求释放', keywords: ['AI算力', '电极箔'] },
+  ];
+
   return {
     tradeDate: '2026-12-28',
     dataSource: 'cached_snapshot',
     dataSourceNote: '当前展示 2026-12-28 真实收盘缓存快照（在 Secrets 中配置 FUYAO_API_KEY 后将自动直连同花顺扶摇实时数据）',
     indices,
     sectors,
+    conceptSnapshots,
+    stockConceptMap,
+    stockIndustryMap,
     limitStats,
     ladder,
     limitUpPool,
+    limitBreakPool,
     dragonTigerList,
     hotStocks,
+    anomalies,
     abnormalMonitors,
   };
 }

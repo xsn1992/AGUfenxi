@@ -57,7 +57,13 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
     if (!hosts.includes(h)) hosts.push(h);
   }
 
-  const files = ['latest-overview.png', 'latest-sentiment.png', 'latest-sectors.png'];
+  const files = [
+    'latest-overview.png',
+    'latest-sentiment.png',
+    'latest-sectors.png',
+    'latest-concepts.png',
+    'latest-positions.png',
+  ];
   for (const host of hosts) {
     const base = `https://${host}/gh/${ghRepo}@${commitSha}/daily-charts`;
     for (let attempt = 1; attempt <= 4; attempt++) {
@@ -83,7 +89,7 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
 /**
  * Standalone daily post-market runner for GitHub Actions (100% free serverless cron).
  * 1. Fetches live data from Fuyao Financial-API
- * 2. Generates 3 PNG charts: 收盘总览图 + 市场综合情绪拆解与近8日连板天梯 + 行业板块五维量化评分
+ * 2. Generates 5 PNG charts: 收盘总览图 + 市场综合情绪拆解与近8日连板天梯 + 行业板块五维量化评分 + 概念题材热度与炸板大面监控 + 顶底量化定位与阶梯仓位分布
  * 3. Generates report (Gemini AI if GEMINI_API_KEY is set, otherwise pure quant rules)
  * 4. Commits PNGs under daily-charts/ and embeds China-friendly jsDelivr commit-pinned HTTPS URLs
  * 5. Sends Markdown with embedded PNG images + 500-word brief to DingTalk robot
@@ -101,7 +107,8 @@ async function main() {
   }
 
   const overview = await getMarketOverview(true);
-  const { overviewPath, sentimentPath, sectorsPath } = await renderAllReportCharts(overview, true);
+  const { overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath } =
+    await renderAllReportCharts(overview, true);
 
   let report;
   if (process.env.GEMINI_API_KEY?.trim()) {
@@ -122,6 +129,8 @@ async function main() {
     console.log(`- 总览图: ${overviewPath} (${fs.statSync(overviewPath).size} bytes)`);
     console.log(`- 情绪与连板天梯图: ${sentimentPath} (${fs.statSync(sentimentPath).size} bytes)`);
     console.log(`- 行业板块五维评分图: ${sectorsPath} (${fs.statSync(sectorsPath).size} bytes)`);
+    console.log(`- 概念题材与炸板监控图: ${conceptsPath} (${fs.statSync(conceptsPath).size} bytes)`);
+    console.log(`- 顶底定位与仓位分布图: ${positionsPath} (${fs.statSync(positionsPath).size} bytes)`);
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
     console.log(`- 关键词「${keyword}」: ${hasKw ? '已包含' : '发送时将自动补全前缀'}`);
     return;
@@ -136,6 +145,8 @@ async function main() {
     fs.copyFileSync(overviewPath, path.join(pubDir, 'latest-overview.png'));
     fs.copyFileSync(sentimentPath, path.join(pubDir, 'latest-sentiment.png'));
     fs.copyFileSync(sectorsPath, path.join(pubDir, 'latest-sectors.png'));
+    fs.copyFileSync(conceptsPath, path.join(pubDir, 'latest-concepts.png'));
+    fs.copyFileSync(positionsPath, path.join(pubDir, 'latest-positions.png'));
 
     try {
       git(['config', 'user.name', 'github-actions[bot]']);
@@ -145,6 +156,8 @@ async function main() {
         'daily-charts/latest-overview.png',
         'daily-charts/latest-sentiment.png',
         'daily-charts/latest-sectors.png',
+        'daily-charts/latest-concepts.png',
+        'daily-charts/latest-positions.png',
       ]);
 
       let hasStagedChanges = false;
@@ -169,6 +182,10 @@ async function main() {
           `![市场综合情绪拆解与近8个交易日连板天梯](${cdnBase}/latest-sentiment.png)`,
           '',
           `![行业板块五维量化评分](${cdnBase}/latest-sectors.png)`,
+          '',
+          `![概念题材热度与炸板大面监控](${cdnBase}/latest-concepts.png)`,
+          '',
+          `![顶底量化定位与阶梯仓位分布](${cdnBase}/latest-positions.png)`,
           '',
           '---',
           '',

@@ -6,7 +6,7 @@ interface EmotionCapitalViewProps {
   data: MarketOverviewPayload;
 }
 
-type CapitalTab = 'limit_up' | 'dragon_tiger' | 'hot_stocks' | 'abnormal';
+type CapitalTab = 'limit_up' | 'limit_break' | 'dragon_tiger' | 'hot_stocks' | 'anomalies' | 'abnormal';
 
 export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
   const [subTab, setSubTab] = useState<CapitalTab>('limit_up');
@@ -141,15 +141,121 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
         </div>
       </section>
 
-      {/* Section 3: Limit-Up Pool, Dragon-Tiger List, Hot Stocks & Abnormal Monitor */}
+      {/* Section 2.5: Limit-Break Risk Warning + Anomaly Catalyst Keywords */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+          <div className="pb-3 border-b border-slate-100 flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">炸板池与“大面率”预警</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                衡量短线追高亏钱效应与封板分歧强度
+              </p>
+            </div>
+            <span
+              className={`px-2.5 py-1 text-xs font-semibold rounded-sm whitespace-nowrap border ${
+                data.limitBreakSummary.riskLevel === 'severe'
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                  : data.limitBreakSummary.riskLevel === 'caution'
+                    ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                    : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+              }`}
+            >
+              {data.limitBreakSummary.riskLabel}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+              <div className="text-[11px] text-slate-500">炸板家数</div>
+              <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                {data.limitBreakSummary.count} 家
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+              <div className="text-[11px] text-slate-500">炸板率</div>
+              <div
+                className={`text-lg font-mono font-semibold tabular-nums mt-0.5 ${
+                  data.limitBreakSummary.brokenRatePct >= 30 ? 'text-[#C81E1E]' : 'text-slate-900'
+                }`}
+              >
+                {data.limitBreakSummary.brokenRatePct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+              <div className="text-[11px] text-slate-500">距涨停均回落</div>
+              <div className="text-lg font-mono font-semibold tabular-nums text-[#0E7C5A] mt-0.5">
+                -{data.limitBreakSummary.avgDrawdownPct.toFixed(1)}%
+              </div>
+            </div>
+            <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+              <div className="text-[11px] text-slate-500">大面(&lt;2%)</div>
+              <div
+                className={`text-lg font-mono font-semibold tabular-nums mt-0.5 ${
+                  data.limitBreakSummary.bigLossCount >= 5 ? 'text-[#C81E1E]' : 'text-slate-900'
+                }`}
+              >
+                {data.limitBreakSummary.bigLossCount} 家
+              </div>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 leading-relaxed">
+            {data.limitBreakSummary.note}
+          </p>
+        </section>
+
+        <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 space-y-3">
+          <div className="pb-3 border-b border-slate-100">
+            <h3 className="text-sm font-semibold text-slate-900">今日个股异动催化热词</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              聚合涨停与龙虎榜核心个股官方异动原因关键词（TOP 8）
+            </p>
+          </div>
+          {data.anomalyKeywords.length === 0 ? (
+            <div className="text-xs text-slate-500 py-6 text-center">暂无异动催化关键词数据。</div>
+          ) : (
+            <div className="space-y-2.5">
+              {data.anomalyKeywords.slice(0, 6).map((kw, idx) => {
+                const maxCount = Math.max(...data.anomalyKeywords.map((k) => k.count), 1);
+                const widthPct = Math.max(8, Math.round((kw.count / maxCount) * 100));
+                return (
+                  <div key={kw.keyword}>
+                    <div className="flex items-center justify-between text-xs mb-1 gap-2">
+                      <div className="min-w-0 truncate">
+                        <span className="font-medium text-slate-900">{kw.keyword}</span>
+                        <span className="text-slate-400 ml-2 text-[11px]">
+                          {kw.sampleTag || '异动催化'} · {kw.sampleStocks.slice(0, 2).join('、')}
+                        </span>
+                      </div>
+                      <span className="font-mono font-semibold tabular-nums text-slate-700 shrink-0">
+                        {kw.count} 家
+                      </span>
+                    </div>
+                    <div className="h-1.5 bg-slate-100 rounded-xs overflow-hidden">
+                      <div
+                        className={idx < 2 ? 'h-full bg-[#C81E1E]' : 'h-full bg-slate-500'}
+                        style={{ width: `${widthPct}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Section 3: Limit-Up Pool, Limit-Break Pool, Dragon-Tiger List, Hot Stocks, Anomalies & Abnormal Monitor */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="px-5 py-3 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md">
             {(
               [
                 { key: 'limit_up', label: `涨停池 (${data.limitUpPool.length})` },
+                { key: 'limit_break', label: `炸板池 (${data.limitBreakPool.length})` },
                 { key: 'dragon_tiger', label: `龙虎榜 (${data.dragonTigerList.length})` },
                 { key: 'hot_stocks', label: `热股榜 (${data.hotStocks.length})` },
+                { key: 'anomalies', label: `异动原因 (${data.anomalies.length})` },
                 { key: 'abnormal', label: `严重异动 (${data.abnormalMonitors.length})` },
               ] as { key: CapitalTab; label: string }[]
             ).map((t) => (
@@ -203,6 +309,59 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
                     <td className="py-2.5 pl-2 pr-5 text-xs text-slate-600">{st.reason}</td>
                   </tr>
                 ))}
+              </tbody>
+            </table>
+          )}
+
+          {subTab === 'limit_break' && (
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 pl-5 pr-2 text-left font-medium">股票</th>
+                  <th className="py-2.5 px-2 text-right font-medium">收盘涨幅</th>
+                  <th className="py-2.5 px-2 text-right font-medium">距涨停回落</th>
+                  <th className="py-2.5 px-2 text-right font-medium">炸板次数</th>
+                  <th className="py-2.5 px-2 text-right font-medium">首封时间</th>
+                  <th className="py-2.5 px-2 text-right font-medium">换手率</th>
+                  <th className="py-2.5 pl-2 pr-5 text-right font-medium">成交额</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {data.limitBreakPool.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-sm text-slate-500">
+                      今日暂无炸板个股明细。
+                    </td>
+                  </tr>
+                ) : (
+                  data.limitBreakPool.map((st) => (
+                    <tr key={st.thscode} className="hover:bg-slate-50">
+                      <td className="py-2.5 pl-5 pr-2 whitespace-nowrap">
+                        <span className="font-medium text-slate-900">{st.name}</span>{' '}
+                        <span className="text-[11px] font-mono text-slate-400">{st.thscode}</span>
+                      </td>
+                      <td className={`py-2.5 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(st.pctChange)}`}>
+                        {st.pctChange >= 0 ? '+' : ''}
+                        {st.pctChange.toFixed(2)}%
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-[#0E7C5A] whitespace-nowrap">
+                        -{st.drawdownFromLimitPct.toFixed(2)}%
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {st.openTimes} 次
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {st.firstSealTime || '-'}
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                        {st.turnoverRatioPct.toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 pl-2 pr-5 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {st.turnoverYi.toFixed(2)}亿
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           )}
@@ -281,6 +440,36 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
                 ))}
               </tbody>
             </table>
+          )}
+
+          {subTab === 'anomalies' && (
+            <div className="divide-y divide-slate-100">
+              {data.anomalies.length === 0 ? (
+                <div className="p-8 text-center text-sm text-slate-500">当前暂无个股异动原因解析数据。</div>
+              ) : (
+                data.anomalies.map((item) => (
+                  <div key={item.thscode} className="px-5 py-3.5 space-y-1">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="text-sm font-medium text-slate-900">{item.name}</span>{' '}
+                        <span className="text-[11px] font-mono text-slate-400">{item.thscode}</span>
+                      </div>
+                      <span className="text-xs font-medium text-[#C81E1E]">
+                        {item.tagName || '个股异动'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      {item.analysisContent || '—'}
+                    </p>
+                    {item.keywords.length > 0 && (
+                      <div className="text-[11px] text-slate-500">
+                        关键词：{item.keywords.join(' · ')}
+                      </div>
+                    )}
+                  </div>
+                ))
+              )}
+            </div>
           )}
 
           {subTab === 'abnormal' && (

@@ -5,7 +5,7 @@ import { getPctColorClass, getSentimentTone, SentimentGauge, SparklineChart } fr
 interface OverviewViewProps {
   data: MarketOverviewPayload;
   onSelectSector: (sector: SectorScore) => void;
-  onNavigate: (tab: 'overview' | 'sectors' | 'emotion' | 'report' | 'dingtalk') => void;
+  onNavigate: (tab: 'overview' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk') => void;
 }
 
 export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewProps) {
@@ -45,6 +45,13 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
               >
                 查看深度复盘与500字推送稿
                 <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('positions')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
+              >
+                顶底定位与仓位图
               </button>
               <button
                 type="button"

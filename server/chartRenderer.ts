@@ -3,12 +3,14 @@ import path from 'path';
 import { Resvg } from '@resvg/resvg-js';
 import type { MarketOverviewPayload } from '../src/types/market';
 import {
+  buildConceptsCardSvg,
   buildOverviewCardSvg,
+  buildPositionsCardSvg,
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from '../src/lib/reportCardSvg';
 
-export type ChartKind = 'overview' | 'sentiment' | 'sectors';
+export type ChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions';
 
 const CHARTS_DIR = path.resolve(process.cwd(), '.data', 'charts');
 const FONTS_DIR = path.resolve(process.cwd(), '.data', 'fonts');
@@ -56,7 +58,13 @@ async function ensureCjkFont(): Promise<string | null> {
 }
 
 export function getChartFilePath(kind: ChartKind, tradeDate: string): string {
-  if (kind !== 'overview' && kind !== 'sentiment' && kind !== 'sectors') {
+  if (
+    kind !== 'overview' &&
+    kind !== 'sentiment' &&
+    kind !== 'sectors' &&
+    kind !== 'concepts' &&
+    kind !== 'positions'
+  ) {
     throw new Error('无效的图表类型');
   }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate)) {
@@ -84,7 +92,11 @@ export async function renderChartPng(
       ? buildOverviewCardSvg(payload)
       : kind === 'sentiment'
         ? buildSentimentCardSvg(payload)
-        : buildSectorsCardSvg(payload);
+        : kind === 'sectors'
+          ? buildSectorsCardSvg(payload)
+          : kind === 'concepts'
+            ? buildConceptsCardSvg(payload)
+            : buildPositionsCardSvg(payload);
   const cjkFont = await ensureCjkFont();
   const fontFiles = [
     ...(cjkFont ? [cjkFont] : []),
@@ -109,18 +121,38 @@ export async function renderChartPng(
 export async function renderAllReportCharts(
   payload: MarketOverviewPayload,
   forceRegenerate = true
-): Promise<{ overviewPath: string; sentimentPath: string; sectorsPath: string }> {
-  const [ov, se, sc] = await Promise.all([
+): Promise<{
+  overviewPath: string;
+  sentimentPath: string;
+  sectorsPath: string;
+  conceptsPath: string;
+  positionsPath: string;
+}> {
+  const [ov, se, sc, cp, ps] = await Promise.all([
     renderChartPng('overview', payload, forceRegenerate),
     renderChartPng('sentiment', payload, forceRegenerate),
     renderChartPng('sectors', payload, forceRegenerate),
+    renderChartPng('concepts', payload, forceRegenerate),
+    renderChartPng('positions', payload, forceRegenerate),
   ]);
-  return { overviewPath: ov.filePath, sentimentPath: se.filePath, sectorsPath: sc.filePath };
+  return {
+    overviewPath: ov.filePath,
+    sentimentPath: se.filePath,
+    sectorsPath: sc.filePath,
+    conceptsPath: cp.filePath,
+    positionsPath: ps.filePath,
+  };
 }
 
 export async function renderBothReportCharts(
   payload: MarketOverviewPayload,
   forceRegenerate = true
-): Promise<{ overviewPath: string; sentimentPath: string; sectorsPath: string }> {
+): Promise<{
+  overviewPath: string;
+  sentimentPath: string;
+  sectorsPath: string;
+  conceptsPath: string;
+  positionsPath: string;
+}> {
   return renderAllReportCharts(payload, forceRegenerate);
 }

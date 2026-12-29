@@ -1,9 +1,13 @@
 import type {
+  AnomalyKeywordStat,
+  ConceptScore,
   DeepAnalysisReport,
   DragonTigerStock,
   HotStock,
   IndexRaw,
   IndexSentimentScore,
+  LimitBreakStock,
+  LimitBreakSummary,
   LimitLadderDay,
   LimitUpStock,
   MarketLimitStats,
@@ -14,6 +18,7 @@ import type {
   SectorRaw,
   SectorScore,
   SentimentLevel,
+  StockAnomalyItem,
   TomorrowForecast,
 } from '../types/market';
 
@@ -327,7 +332,8 @@ export function scoreSectors(
   sectors: SectorRaw[],
   limitUpPool: LimitUpStock[],
   dragonTigerList: DragonTigerStock[],
-  hotStocks: HotStock[]
+  hotStocks: HotStock[],
+  stockIndustryMap?: Map<string, string[]>
 ): SectorScore[] {
   if (sectors.length === 0) return [];
   const maxTurnover = Math.max(...sectors.map((s) => s.turnoverYi), 1);
@@ -352,14 +358,24 @@ export function scoreSectors(
         1
       );
 
-      // 4) Catalyst resonance from limit-up pool (0..20)
-      const matchedLU = limitUpPool.filter((st) => matchesSector(sec.name, st.reason));
+      // 4) Catalyst resonance from limit-up pool (prefer official THS stock->industry map when available)
+      const matchedLU = limitUpPool.filter((st) => {
+        const mapped = stockIndustryMap?.get(st.thscode);
+        if (mapped && mapped.length > 0) {
+          return mapped.includes(sec.thscode) || mapped.includes(sec.name);
+        }
+        return matchesSector(sec.name, st.reason);
+      });
       const catalyst = round(clamp(matchedLU.length * 5.2 + (sec.pctChange > 0.5 ? 2 : 0), 0, 20), 1);
 
-      // 5) Capital resonance from dragon-tiger list (0..15)
-      const matchedLHB = dragonTigerList.filter((st) =>
-        matchesSector(sec.name, [...st.concepts, st.limitReason || ''].join(' '))
-      );
+      // 5) Capital resonance from dragon-tiger list (prefer official THS map when available)
+      const matchedLHB = dragonTigerList.filter((st) => {
+        const mapped = stockIndustryMap?.get(st.thscode);
+        if (mapped && mapped.length > 0) {
+          return mapped.includes(sec.thscode) || mapped.includes(sec.name);
+        }
+        return matchesSector(sec.name, [...st.concepts, st.limitReason || ''].join(' '));
+      });
       const lhbNetWan = matchedLHB.reduce((acc, st) => acc + st.netValueWan, 0);
       const capitalBase = matchedLHB.length > 0 ? 8.0 : 6.5;
       const capital = round(clamp(capitalBase + clamp(lhbNetWan / 25000, -1, 1) * 5.5, 1.5, 15), 1);
@@ -554,6 +570,155 @@ export function buildTomorrowForecast(
   };
 }
 
+export function inferLimitCapPct(thscode: string): number {
+  if (thscode.endsWith('.BJ')) return 30;
+  if (thscode.startsWith('300') || thscode.startsWith('301') || thscode.startsWith('688')) return 20;
+  return 10;
+}
+
+export function summarizeLimitBreaks(
+  items: LimitBreakStock[],
+  stats: MarketLimitStats
+): LimitBreakSummary {
+  const count = Math.max(stats.limitBreakCount, items.length);
+  const denom = Math.max(1, stats.limitUpCount + stats.limitBreakCount);
+  const brokenRatePct = round((stats.limitBreakCount / denom) * 100, 1);
+
+  if (items.length === 0) {
+    return {
+      count,
+      avgPctChange: 0,
+      avgDrawdownPct: 0,
+      bigLossCount: 0,
+      brokenRatePct,
+      riskLevel: brokenRatePct >= 30 ? 'severe' : brokenRatePct >= 20 ? 'caution' : 'mild',
+      riskLabel: brokenRatePct >= 30 ? '大面蔓延' : brokenRatePct >= 20 ? '分歧偏大' : '温和可控',
+      note: `今日炸板 ${count} 家（炸板率 ${brokenRatePct.toFixed(1)}%），暂无个股明细回撤样本。`,
+    };
+  }
+
+  const avgPctChange = round(items.reduce((acc, x) => acc + x.pctChange, 0) / items.length, 2);
+  const avgDrawdownPct = round(
+    items.reduce((acc, x) => acc + x.drawdownFromLimitPct, 0) / items.length,
+    2
+  );
+  const bigLossCount = items.filter((x) => x.pctChange < 2).length;
+  const bigLossRatio = bigLossCount / items.length;
+
+  let riskLevel: LimitBreakSummary['riskLevel'] = 'mild';
+  let riskLabel: LimitBreakSummary['riskLabel'] = '温和可控';
+  if (avgDrawdownPct >= 7.5 || bigLossRatio >= 0.45 || brokenRatePct >= 32) {
+    riskLevel = 'severe';
+    riskLabel = '大面蔓延';
+  } else if (avgDrawdownPct >= 4.5 || bigLossRatio >= 0.25 || brokenRatePct >= 22) {
+    riskLevel = 'caution';
+    riskLabel = '分歧偏大';
+  }
+
+  const note = `炸板 ${count} 家（炸板率 ${brokenRatePct.toFixed(1)}%），样本均涨 ${avgPctChange >= 0 ? '+' : ''}${avgPctChange.toFixed(2)}%，距涨停平均回落 ${avgDrawdownPct.toFixed(2)}%，涨幅<2%“大面” ${bigLossCount} 家。`;
+  return {
+    count,
+    avgPctChange,
+    avgDrawdownPct,
+    bigLossCount,
+    brokenRatePct,
+    riskLevel,
+    riskLabel,
+    note,
+  };
+}
+
+export function aggregateAnomalyKeywords(anomalies: StockAnomalyItem[]): AnomalyKeywordStat[] {
+  const map = new Map<string, { count: number; stocks: string[]; tag: string }>();
+  for (const a of anomalies) {
+    for (const rawKw of a.keywords) {
+      const kw = rawKw.trim();
+      if (!kw || kw.length < 2 || kw.length > 12) continue;
+      const cur = map.get(kw) || { count: 0, stocks: [], tag: a.tagName || '异动' };
+      cur.count += 1;
+      if (cur.stocks.length < 3 && !cur.stocks.includes(a.name)) cur.stocks.push(a.name);
+      map.set(kw, cur);
+    }
+  }
+  return [...map.entries()]
+    .map(([keyword, info]) => ({
+      keyword,
+      count: info.count,
+      sampleStocks: info.stocks,
+      sampleTag: info.tag,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 12);
+}
+
+export function scoreConcepts(
+  conceptSnapshots: SectorRaw[],
+  limitUpPool: LimitUpStock[],
+  dragonTigerList: DragonTigerStock[],
+  stockConceptMap: Map<string, string[]>,
+  anomalies: StockAnomalyItem[]
+): ConceptScore[] {
+  if (conceptSnapshots.length === 0) return [];
+  const maxTurnover = Math.max(...conceptSnapshots.map((c) => c.turnoverYi), 1);
+
+  const anomalyByCode = new Map<string, StockAnomalyItem>();
+  for (const a of anomalies) anomalyByCode.set(a.thscode, a);
+
+  return conceptSnapshots
+    .map((c) => {
+      const matchedLU = limitUpPool.filter((st) => {
+        const list = stockConceptMap.get(st.thscode) || [];
+        return list.includes(c.thscode) || list.includes(c.name);
+      });
+      const matchedLHB = dragonTigerList.filter((st) => {
+        const list = stockConceptMap.get(st.thscode) || [];
+        return list.includes(c.thscode) || list.includes(c.name) || st.concepts.includes(c.name);
+      });
+      const lhbNetWan = matchedLHB.reduce((acc, st) => acc + st.netValueWan, 0);
+
+      const kwCount = new Map<string, number>();
+      for (const st of [...matchedLU, ...matchedLHB]) {
+        const an = anomalyByCode.get(st.thscode);
+        for (const k of an?.keywords || []) {
+          if (k.length >= 2 && k.length <= 10) kwCount.set(k, (kwCount.get(k) || 0) + 1);
+        }
+      }
+      const anomalyKeywords = [...kwCount.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 3)
+        .map(([k]) => k);
+
+      const momentum = clamp(12 + c.pctChange * 3.8, 0, 26);
+      const catalyst = clamp(matchedLU.length * 6.5, 0, 34);
+      const liquidity = clamp(
+        (Math.log10(Math.max(c.turnoverYi, 1) + 1) / Math.log10(maxTurnover + 1)) * 20,
+        2,
+        20
+      );
+      const capital = clamp(10 + clamp(lhbNetWan / 20000, -1, 1) * 10, 0, 20);
+      const score = Math.round(clamp(momentum + catalyst + liquidity + capital, 8, 99));
+
+      const focusStocks: string[] = [];
+      for (const st of [...matchedLU, ...matchedLHB]) {
+        if (!focusStocks.includes(st.name) && focusStocks.length < 3) focusStocks.push(st.name);
+      }
+
+      return {
+        thscode: c.thscode,
+        name: c.name,
+        pctChange: c.pctChange,
+        turnoverYi: c.turnoverYi,
+        score,
+        limitUpMatches: matchedLU.length,
+        lhbNetWan: round(lhbNetWan, 0),
+        anomalyKeywords,
+        focusStocks,
+      };
+    })
+    .sort((a, b) => b.score - a.score || b.limitUpMatches - a.limitUpMatches)
+    .slice(0, 12);
+}
+
 export function buildBriefArticle500(payload: MarketOverviewPayload): string {
   const sh = payload.indices.find((i) => i.thscode === '000001.SH');
   const cyb = payload.indices.find((i) => i.thscode === '399006.SZ');
@@ -567,9 +732,10 @@ export function buildBriefArticle500(payload: MarketOverviewPayload): string {
 
   const lines = [
     `【${payload.tradeDate} A股收盘量化简报】`,
+
     `今日大盘呈现结构分化，上证指数报${sh?.lastPrice.toFixed(2) ?? '-'}点（${(sh?.pctChange ?? 0) >= 0 ? '+' : ''}${sh?.pctChange.toFixed(2) ?? '0'}%），创业板指报${cyb?.lastPrice.toFixed(2) ?? '-'}点（${(cyb?.pctChange ?? 0) >= 0 ? '+' : ''}${cyb?.pctChange.toFixed(2) ?? '0'}%），科创50报${kc?.lastPrice.toFixed(2) ?? '-'}点（${(kc?.pctChange ?? 0) >= 0 ? '+' : ''}${kc?.pctChange.toFixed(2) ?? '0'}%），核心指数合计成交约${Math.round(payload.totalTurnoverYi)}亿元。`,
-    `情绪面方面，综合情绪评分${payload.marketSentiment.score}分，处于「${payload.marketSentiment.label}」区间。全市场涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家、炸板${payload.limitStats.limitBreakCount}家，封板率${(payload.limitStats.sealRate * 100).toFixed(1)}%，连板最高高度${payload.marketSentiment.maxBoardHeight}板。短线资金在高低切换中仍保留一定接力意愿，但尾盘分歧与跌停家数提醒市场尚未完全脱离弱势筛选。`,
-    `板块评分居前方向为：${top3.map((s) => `${s.name}(${s.score}分/${s.pctChange >= 0 ? '+' : ''}${s.pctChange.toFixed(2)}%)`).join('、')}，主要受益于盘中承接扎实与涨停催化共振；弱势回避方向集中在${bottom2.map((s) => `${s.name}(${s.score}分/${s.pctChange.toFixed(2)}%)`).join('、')}。个股关注锚点：${focusStockNames || '前排连板与机构净买核心'}。`,
+    `情绪面方面，综合情绪评分${payload.marketSentiment.score}分，处于「${payload.marketSentiment.label}」区间。全市场涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家、炸板${payload.limitStats.limitBreakCount}家（平均回落${payload.limitBreakSummary.avgDrawdownPct.toFixed(1)}%，状态「${payload.limitBreakSummary.riskLabel}」），封板率${(payload.limitStats.sealRate * 100).toFixed(1)}%，连板最高高度${payload.marketSentiment.maxBoardHeight}板。`,
+    `行业主线居前为：${top3.map((s) => `${s.name}(${s.score}分/${s.pctChange >= 0 ? '+' : ''}${s.pctChange.toFixed(2)}%)`).join('、')}；概念题材热度居前为：${payload.concepts.slice(0, 3).map((c) => `${c.name}(${c.limitUpMatches}板)`).join('、') || '主线轮动'}；弱势回避方向集中在${bottom2.map((s) => `${s.name}(${s.score}分/${s.pctChange.toFixed(2)}%)`).join('、')}。个股关注锚点：${focusStockNames || '前排连板与机构净买核心'}。`,
     `明日展望：模型判断倾向「${payload.forecast.overallBias}」，建议总仓位控制在${payload.forecast.recommendedPositionPct}。操作上聚焦主线分歧低吸，严控高位后排追涨，上证核心支撑${payload.forecast.keyLevels[0]?.support ?? '-'}、阻力${payload.forecast.keyLevels[0]?.resistance ?? '-'}。若早盘高标溢价良好且跌停收敛，可适度积极试错；反之继续以防守为主。`,
     `（量化模型自动生成，仅供参考，不构成投资建议。）`,
   ];
@@ -580,6 +746,7 @@ export function buildBriefArticle500(payload: MarketOverviewPayload): string {
 export function buildDingTalkMarkdown(title: string, payload: MarketOverviewPayload, article: string): string {
   const top3 = payload.sectors.slice(0, 3);
   const weak2 = payload.sectors.slice(-2);
+  const topConcepts = payload.concepts.slice(0, 3);
   const idxLines = payload.indexSentiments
     .slice(0, 4)
     .map((s) => {
@@ -591,13 +758,16 @@ export function buildDingTalkMarkdown(title: string, payload: MarketOverviewPayl
   return [
     `### ${title}`,
     `> **交易日**：${payload.tradeDate} ｜ **综合情绪**：${payload.marketSentiment.score} 分（${payload.marketSentiment.label}）`,
-    `> **宽度数据**：涨停 ${payload.limitStats.limitUpCount} / 跌停 ${payload.limitStats.limitDownCount} / 炸板 ${payload.limitStats.limitBreakCount} ｜ 封板率 ${(payload.limitStats.sealRate * 100).toFixed(1)}%`,
+    `> **宽度与炸板**：涨停 ${payload.limitStats.limitUpCount} / 跌停 ${payload.limitStats.limitDownCount} / 炸板 ${payload.limitStats.limitBreakCount} ｜ 封板率 ${(payload.limitStats.sealRate * 100).toFixed(1)}% ｜ 均回落 ${payload.limitBreakSummary.avgDrawdownPct.toFixed(1)}%（${payload.limitBreakSummary.riskLabel}）`,
     '',
     '#### 核心指数情绪',
     idxLines,
     '',
-    '#### 板块量化评分',
-    `- **关注主线**：${top3.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
+    '#### 行业与概念评分',
+    `- **行业主线**：${top3.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
+    ...(topConcepts.length > 0
+      ? [`- **热门概念**：${topConcepts.map((c) => `${c.name} ${c.score}分(${c.limitUpMatches}板)`).join(' · ')}`]
+      : []),
     `- **注意回避**：${weak2.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
     '',
     '#### 精炼复盘（约500字）',

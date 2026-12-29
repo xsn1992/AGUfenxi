@@ -1,14 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  aggregateAnomalyKeywords,
   buildTomorrowForecast,
   classifySentiment,
   computeIntradayPosition,
   getBeijingParts,
   getNextBeijingSchedule,
+  scoreConcepts,
   scoreIndexSentiment,
   scoreMarketSentiment,
   scoreSectors,
+  summarizeLimitBreaks,
   validateDingTalkWebhook,
 } from './quantEngine';
 import type { IndexRaw, LimitLadderDay, MarketLimitStats, SectorRaw } from '../types/market';
@@ -133,4 +136,48 @@ test('getNextBeijingSchedule skips weekends for 18:00 CST', () => {
   assert.equal(bj.hour, 19);
   const next = getNextBeijingSchedule(18, 0, true, fridayNightUtc);
   assert.ok(next.label.startsWith('2026-12-28 18:00'));
+});
+
+test('summarizeLimitBreaks classifies risk level and counts big-loss stocks', () => {
+  const summary = summarizeLimitBreaks(
+    [
+      { thscode: '000001.SZ', name: '甲公司', lastPrice: 10, pctChange: -1.5, drawdownFromLimitPct: 11.5, openTimes: 4, firstSealTime: '09:35', lastSealTime: '10:12', turnoverRatioPct: 22, turnoverYi: 8 },
+      { thscode: '000002.SZ', name: '乙公司', lastPrice: 10, pctChange: 1.2, drawdownFromLimitPct: 8.8, openTimes: 2, firstSealTime: '09:42', lastSealTime: '11:02', turnoverRatioPct: 15, turnoverYi: 5 },
+      { thscode: '000003.SZ', name: '丙公司', lastPrice: 10, pctChange: 0.4, drawdownFromLimitPct: 9.6, openTimes: 3, firstSealTime: '10:01', lastSealTime: '13:30', turnoverRatioPct: 19, turnoverYi: 6 },
+      { thscode: '000004.SZ', name: '丁公司', lastPrice: 10, pctChange: 1.8, drawdownFromLimitPct: 8.2, openTimes: 1, firstSealTime: '10:15', lastSealTime: '14:05', turnoverRatioPct: 12, turnoverYi: 4 },
+      { thscode: '000005.SZ', name: '戊公司', lastPrice: 10, pctChange: 0.9, drawdownFromLimitPct: 9.1, openTimes: 2, firstSealTime: '10:30', lastSealTime: '14:22', turnoverRatioPct: 14, turnoverYi: 3 },
+      { thscode: '000006.SZ', name: '己公司', lastPrice: 10, pctChange: 1.1, drawdownFromLimitPct: 8.9, openTimes: 2, firstSealTime: '10:40', lastSealTime: '14:40', turnoverRatioPct: 11, turnoverYi: 2 },
+    ],
+    sampleStats
+  );
+  assert.equal(summary.count, sampleStats.limitBreakCount);
+  assert.equal(summary.bigLossCount, 6);
+  assert.equal(summary.riskLevel, 'severe');
+  assert.ok(summary.avgDrawdownPct > 8);
+});
+
+test('aggregateAnomalyKeywords and scoreConcepts rank active concepts cleanly', () => {
+  const kwStats = aggregateAnomalyKeywords([
+    { thscode: '000001.SZ', name: '测试一', tagName: '业绩预增', analysisContent: '', keywords: ['算力', 'AI应用'] },
+    { thscode: '000002.SZ', name: '测试二', tagName: '订单落地', analysisContent: '', keywords: ['算力'] },
+  ]);
+  assert.equal(kwStats[0].keyword, '算力');
+  assert.equal(kwStats[0].count, 2);
+
+  const conceptMap = new Map<string, string[]>([
+    ['000001.SZ', ['算力租赁']],
+  ]);
+  const ranked = scoreConcepts(
+    [
+      { thscode: '885001.TI', name: '算力租赁', lastPrice: 1200, pctChange: 4.5, openPrice: 1160, highPrice: 1210, lowPrice: 1150, turnoverYi: 380 },
+      { thscode: '885002.TI', name: '冷门题材', lastPrice: 900, pctChange: -1.2, openPrice: 915, highPrice: 918, lowPrice: 895, turnoverYi: 30 },
+    ],
+    [{ thscode: '000001.SZ', name: '测试一', lastPrice: 10, pctChange: 10, limitUpTime: '09:35', reason: '算力', continueDays: 2, continueText: '2连板', sealMoneyWan: 9000, openTimes: 0 }],
+    [],
+    conceptMap,
+    [{ thscode: '000001.SZ', name: '测试一', tagName: '订单落地', analysisContent: '', keywords: ['算力'] }]
+  );
+  assert.equal(ranked[0].name, '算力租赁');
+  assert.equal(ranked[0].limitUpMatches, 1);
+  assert.ok(ranked[0].score > ranked[1].score);
 });

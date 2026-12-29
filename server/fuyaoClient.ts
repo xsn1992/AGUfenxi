@@ -3,20 +3,27 @@ import type {
   HistoricalBar,
   HotStock,
   IndexRaw,
+  LimitBreakStock,
   LimitLadderDay,
   LimitUpStock,
   MarketLimitStats,
   MarketOverviewPayload,
   SectorRaw,
+  StockAnomalyItem,
 } from '../src/types/market';
 import {
+  aggregateAnomalyKeywords,
   buildTomorrowForecast,
   getMaxBoardHeight,
+  inferLimitCapPct,
   round,
+  scoreConcepts,
   scoreIndexSentiment,
   scoreMarketSentiment,
   scoreSectors,
+  summarizeLimitBreaks,
 } from '../src/lib/quantEngine';
+import { buildTopBottomPayload } from '../src/lib/topBottomEngine';
 import { buildSeedMarketInput } from './seedSnapshot';
 
 const FUYAO_BASE = 'https://fuyao.aicubes.cn';
@@ -38,11 +45,16 @@ interface RawMarketBundle {
   dataSourceNote: string;
   indices: IndexRaw[];
   sectors: SectorRaw[];
+  conceptSnapshots: SectorRaw[];
+  stockConceptMap: Map<string, string[]>;
+  stockIndustryMap: Map<string, string[]>;
   limitStats: MarketLimitStats;
   ladder: LimitLadderDay[];
   limitUpPool: LimitUpStock[];
+  limitBreakPool: LimitBreakStock[];
   dragonTigerList: DragonTigerStock[];
   hotStocks: HotStock[];
+  anomalies: StockAnomalyItem[];
   abnormalMonitors: { thscode: string; name: string; label: string }[];
 }
 
@@ -99,8 +111,20 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     bundle.sectors,
     bundle.limitUpPool,
     bundle.dragonTigerList,
-    bundle.hotStocks
+    bundle.hotStocks,
+    bundle.stockIndustryMap
   );
+
+  const concepts = scoreConcepts(
+    bundle.conceptSnapshots,
+    bundle.limitUpPool,
+    bundle.dragonTigerList,
+    bundle.stockConceptMap,
+    bundle.anomalies
+  );
+
+  const limitBreakSummary = summarizeLimitBreaks(bundle.limitBreakPool, bundle.limitStats);
+  const anomalyKeywords = aggregateAnomalyKeywords(bundle.anomalies);
 
   const forecast = buildTomorrowForecast(
     bundle.indices,
@@ -108,6 +132,8 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     sectors,
     bundle.limitStats
   );
+
+  const topBottom = buildTopBottomPayload(bundle.tradeDate, bundle.indices, marketSentiment);
 
   return {
     tradeDate: bundle.tradeDate,
@@ -121,11 +147,17 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     limitStats: bundle.limitStats,
     ladder: bundle.ladder,
     sectors,
+    concepts,
     limitUpPool: bundle.limitUpPool,
+    limitBreakPool: bundle.limitBreakPool,
+    limitBreakSummary,
     dragonTigerList: bundle.dragonTigerList,
     hotStocks: bundle.hotStocks,
+    anomalies: bundle.anomalies,
+    anomalyKeywords,
     abnormalMonitors: bundle.abnormalMonitors,
     forecast,
+    topBottom,
   };
 }
 
@@ -135,9 +167,9 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBundle> {
   const codes = CORE_INDICES.map((i) => i.thscode).join(',');
   const endMs = Date.now();
-  const startMs = endMs - 55 * 86400 * 1000;
+  const startMs = endMs - 200 * 86400 * 1000;
 
-  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, ladderRes, lhbRes, hotRes, abnRes] =
+  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, lbPool, ladderRes, lhbRes, hotRes, abnRes] =
     await Promise.all([
       fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${codes}`, apiKey),
       fuyaoGet(
@@ -148,11 +180,28 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
       fuyaoGet(`/api/a-share/special-data/limit-up-statistics`, apiKey),
       fuyaoGet(`/api/a-share/special-data/limit-up-pool?page_size=50`, apiKey),
       fuyaoGet(`/api/a-share/special-data/limit-down-pool?page_size=10`, apiKey),
+      fuyaoGet(`/api/a-share/special-data/limit-break-pool?page=1&size=80&sort_field=open_times&sort_dir=desc`, apiKey).catch(() => ({ item: [] })),
       fuyaoGet(`/api/a-share/special-data/limit-up-ladder`, apiKey),
       fuyaoGet(`/api/a-share/special-data/dragon-tiger-list?page_size=30`, apiKey),
       fuyaoGet(`/api/a-share/special-data/hot-stock-list`, apiKey),
       fuyaoGet(`/api/a-share/special-data/abnormal-monitor-list`, apiKey).catch(() => ({ item: [] })),
     ]);
+
+  // Collect active stock codes for reverse concept/industry mapping and anomaly reasons
+  const activeStockCodes: string[] = [];
+  const seenStockCodes = new Set<string>();
+  const pushCode = (c?: string) => {
+    if (!c || !/^\d{6}\.(SH|SZ|BJ)$/i.test(c)) return;
+    const norm = c.toUpperCase();
+    if (!seenStockCodes.has(norm)) {
+      seenStockCodes.add(norm);
+      activeStockCodes.push(norm);
+    }
+  };
+  for (const st of luPool?.item || []) pushCode(st.thscode);
+  for (const st of lhbRes?.stock_items || []) pushCode(st.thscode);
+  const reverseCodesCsv = activeStockCodes.slice(0, 80).join(',');
+  const anomalyCodesCsv = activeStockCodes.slice(0, 48).join(',');
 
   // Fetch all 8811xx level-1/2 THS industry sectors
   const l1List: { thscode: string; name: string }[] = (catalog?.item || []).filter((i: any) =>
@@ -163,9 +212,29 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   for (let i = 0; i < l1List.length; i += 35) {
     chunks.push(l1List.slice(i, i + 35).map((x) => x.thscode));
   }
-  const secSnaps = await Promise.all(
-    chunks.map((c) => fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${c.join(',')}`, apiKey))
-  );
+
+  const [secSnaps, conceptMapRes, industryMapRes, anomalyRes] = await Promise.all([
+    Promise.all(
+      chunks.map((c) => fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${c.join(',')}`, apiKey))
+    ),
+    reverseCodesCsv
+      ? fuyaoGet(
+          `/api/a-share-index/constituents/ths-index-list-by-stock?thscode=${reverseCodesCsv}&type=cn_concept`,
+          apiKey
+        ).catch(() => ({ item: [] }))
+      : Promise.resolve({ item: [] }),
+    reverseCodesCsv
+      ? fuyaoGet(
+          `/api/a-share-index/constituents/ths-index-list-by-stock?thscode=${reverseCodesCsv}&type=industry`,
+          apiKey
+        ).catch(() => ({ item: [] }))
+      : Promise.resolve({ item: [] }),
+    anomalyCodesCsv
+      ? fuyaoGet(`/api/a-share/special-data/anomaly-analysis-stock?thscodes=${anomalyCodesCsv}`, apiKey).catch(
+          () => ({ item: [] })
+        )
+      : Promise.resolve({ item: [] }),
+  ]);
 
   const histMap = new Map<string, HistoricalBar[]>();
   for (const series of idxHist?.item || []) {
@@ -179,7 +248,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
       volume: b.volume ?? 0,
       turnoverYi: round((b.turnover ?? 0) / 1e8, 1),
     }));
-    histMap.set(series.thscode, bars.slice(-24));
+    histMap.set(series.thscode, bars.slice(-120));
   }
 
   const snapByCode = new Map<string, any>();
@@ -294,6 +363,92 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     rankTrend: st.rank_trend === 'up' || st.rank_trend === 'down' ? st.rank_trend : 'flat',
   }));
 
+  // Build official stock -> concept & stock -> industry maps
+  const stockConceptMap = new Map<string, string[]>();
+  const conceptFreq = new Map<string, { code: string; name: string; count: number }>();
+  const luCodeSet = new Set<string>((luPool?.item || []).map((st: any) => String(st.thscode || '').toUpperCase()));
+  const SKIP_CONCEPTS = new Set(['融资融券', '转融券标的', '深股通', '沪股通', 'MSCI概念', '标普道琼斯A股', '富时罗素概念', '富时罗素概念股', '同花顺果指数', '央企国企改革', '地方国企改革', '国企改革', '百元股', '高股息精选', '证金持股', '汇金持股', '破净股', 'ST板块']);
+  for (const row of conceptMapRes?.item || []) {
+    const code = String(row.thscode || '').toUpperCase();
+    const list: string[] = [];
+    for (const idx of row.index_list || []) {
+      const idxCode = String(idx.thscode || '');
+      const idxName = String(idx.name || '');
+      if (idxCode) list.push(idxCode);
+      if (idxName) list.push(idxName);
+      if (idxCode && idxName && !SKIP_CONCEPTS.has(idxName) && luCodeSet.has(code)) {
+        const cur = conceptFreq.get(idxCode) || { code: idxCode, name: idxName, count: 0 };
+        cur.count += 1;
+        conceptFreq.set(idxCode, cur);
+      }
+    }
+    stockConceptMap.set(code, list);
+  }
+
+  const stockIndustryMap = new Map<string, string[]>();
+  for (const row of industryMapRes?.item || []) {
+    const code = String(row.thscode || '').toUpperCase();
+    const list: string[] = [];
+    for (const idx of row.index_list || []) {
+      if (idx.thscode) list.push(String(idx.thscode));
+      if (idx.name) list.push(String(idx.name));
+    }
+    stockIndustryMap.set(code, list);
+  }
+
+  // Batch fetch live snapshots for the top 16 hottest concepts by real limit-up count
+  const topConceptMetas = [...conceptFreq.values()]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 16);
+  const conceptNameMap = new Map(topConceptMetas.map((c) => [c.code, c.name]));
+  const conceptSnapRes =
+    topConceptMetas.length > 0
+      ? await fuyaoGet(
+          `/api/a-share-index/prices/snapshot?thscodes=${topConceptMetas.map((c) => c.code).join(',')}`,
+          apiKey
+        ).catch(() => ({ item: [] }))
+      : { item: [] };
+
+  const conceptSnapshots: SectorRaw[] = (conceptSnapRes?.item || []).map((x: any) => ({
+    thscode: x.thscode,
+    name: conceptNameMap.get(x.thscode) || x.thscode,
+    lastPrice: round(x.last_price ?? 0, 2),
+    pctChange: round(x.price_change_ratio_pct ?? 0, 2),
+    openPrice: round(x.open_price ?? 0, 2),
+    highPrice: round(x.high_price ?? 0, 2),
+    lowPrice: round(x.low_price ?? 0, 2),
+    turnoverYi: round((x.turnover ?? 0) / 1e8, 1),
+  }));
+
+  // Parse limit-break pool with exact drawdown from theoretical limit price
+  const limitBreakPool: LimitBreakStock[] = (lbPool?.item || [])
+    .map((st: any) => {
+      const thscode = String(st.thscode || '');
+      const pct = round(Number(st.price_change_ratio_pct ?? 0), 2);
+      const cap = inferLimitCapPct(thscode);
+      return {
+        thscode,
+        name: String(st.name || thscode),
+        lastPrice: round(Number(st.last_price ?? 0), 2),
+        pctChange: pct,
+        drawdownFromLimitPct: round(Math.max(0, cap - pct), 2),
+        openTimes: Number(st.open_times ?? 0),
+        firstSealTime: st.first_seal_time || null,
+        lastSealTime: st.last_seal_time || null,
+        turnoverRatioPct: round(Number(st.turnover_ratio_pct ?? 0), 2),
+        turnoverYi: round(Number(st.turnover ?? 0) / 1e8, 1),
+      };
+    })
+    .sort((a: LimitBreakStock, b: LimitBreakStock) => b.drawdownFromLimitPct - a.drawdownFromLimitPct);
+
+  const anomalies: StockAnomalyItem[] = (anomalyRes?.item || []).map((a: any) => ({
+    thscode: String(a.thscode || ''),
+    name: String(a.stock_name || a.thscode || ''),
+    tagName: String(a.tag_name || '异动'),
+    analysisContent: String(a.analysis_content || ''),
+    keywords: Array.isArray(a.keyword_list) ? a.keyword_list.map(String) : [],
+  }));
+
   const abnormalMonitors = (abnRes?.item || []).slice(0, 12).map((a: any) => ({
     thscode: a.thscode,
     name: a.name,
@@ -303,14 +458,19 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   return {
     tradeDate,
     dataSource: 'fuyao_live',
-    dataSourceNote: '已直连同花顺扶摇 Financial-API 实时行情与特色数据',
+    dataSourceNote: '已直连同花顺扶摇 Financial-API 实时行情、概念反查、炸板池与异动原因',
     indices,
     sectors,
+    conceptSnapshots,
+    stockConceptMap,
+    stockIndustryMap,
     limitStats,
     ladder,
     limitUpPool,
+    limitBreakPool,
     dragonTigerList,
     hotStocks,
+    anomalies,
     abnormalMonitors,
   };
 }

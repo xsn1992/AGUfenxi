@@ -390,13 +390,13 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <line x1="636" y1="${chartBaseY}" x2="1128" y2="${chartBaseY}" stroke="#CBD5E1" stroke-width="1"/>
   ${ladderCols}
   <!-- Legend -->
-  <rect x="876" y="438" width="10" height="10" fill="#F87171"/>
-  <text x="892" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">2板</text>
-  <rect x="936" y="438" width="10" height="10" fill="#DC2626"/>
-  <text x="952" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">3板</text>
-  <rect x="996" y="438" width="10" height="10" fill="#991B1B"/>
-  <text x="1012" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">4板及以上</text>
-  <text x="636" y="447" font-family="${FONT_SANS}" font-size="11" fill="#64748B">今日高标：${escapeXml(ladder[0]?.highBoardNames.slice(0, 2).map(maskHighBoardLabel).join('、') || '首板主导')}</text>
+  <rect x="896" y="438" width="10" height="10" fill="#F87171"/>
+  <text x="912" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">2板</text>
+  <rect x="952" y="438" width="10" height="10" fill="#DC2626"/>
+  <text x="968" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">3板</text>
+  <rect x="1008" y="438" width="10" height="10" fill="#991B1B"/>
+  <text x="1024" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">4板及以上</text>
+  <text x="636" y="447" font-family="${FONT_SANS}" font-size="11" fill="#64748B">高标：${escapeXml(ladder[0]?.highBoardNames.slice(0, 2).map(maskHighBoardLabel).join('、') || '首板主导')} · 炸板回落 ${payload.limitBreakSummary.avgDrawdownPct.toFixed(1)}%</text>
 
   <!-- Card Bottom Left: 8-Index Sentiment Horizontal Bars -->
   <rect x="44" y="488" width="532" height="258" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -560,5 +560,435 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="854" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">A股收盘量化复盘引擎 · 量化数据自动生成，仅供参考，不构成任何投资建议</text>
   <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 03 / SECTORS</text>
+</svg>`;
+}
+
+/**
+ * Card 4: 概念题材热度与炸板大面监控图 (1200 x 880)
+ * Top 8 concepts + limit-break pool & big-loss risk warning + anomaly catalyst keywords TOP 6
+ * All individual stock names are masked at the last two characters for group-push compliance.
+ */
+export function buildConceptsCardSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, concepts, limitBreakPool, limitBreakSummary, anomalyKeywords } = payload;
+  const top8 = concepts.slice(0, 8);
+  const topBreaks = limitBreakPool.slice(0, 5);
+  const topKeywords = anomalyKeywords.slice(0, 6);
+
+  const maxConceptScore = Math.max(...top8.map((c) => c.score), 100);
+  const conceptRows =
+    top8.length === 0
+      ? `<text x="600" y="310" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">今日暂无有效概念题材指数数据</text>`
+      : top8
+          .map((c, i) => {
+            const y = 178 + i * 42;
+            const zebra =
+              i % 2 === 1
+                ? `<rect x="56" y="${y - 4}" width="1088" height="40" rx="4" fill="#F8FAFC"/>`
+                : '';
+            const sign = c.pctChange >= 0 ? '+' : '';
+            const pColor = pctColor(c.pctChange);
+            const scoreColor = c.score >= 60 ? '#C81E1E' : c.score >= 40 ? '#D97706' : '#0E7C5A';
+            const rankBg = i < 3 ? '#C81E1E' : '#334155';
+            const displayName = c.name.length > 10 ? `${c.name.slice(0, 10)}…` : c.name;
+            const barMaxW = 132;
+            const barW = Math.max(6, Math.round((Math.max(0, c.score) / maxConceptScore) * barMaxW));
+            const lhbWan = c.lhbNetWan;
+            const lhbText =
+              Math.abs(lhbWan) >= 10000
+                ? `${lhbWan >= 0 ? '+' : ''}${(lhbWan / 10000).toFixed(2)}亿`
+                : `${lhbWan >= 0 ? '+' : ''}${Math.round(lhbWan)}万`;
+            const lhbColor = lhbWan > 0 ? '#C81E1E' : lhbWan < 0 ? '#0E7C5A' : '#64748B';
+            const kwText =
+              c.anomalyKeywords.length > 0 ? c.anomalyKeywords.slice(0, 2).join(' · ') : '—';
+            const focusText =
+              c.focusStocks.length > 0
+                ? c.focusStocks.slice(0, 2).map((n) => maskStockName(n)).join('、')
+                : '—';
+
+            return `
+              <g>
+                ${zebra}
+                <rect x="68" y="${y + 5}" width="22" height="22" rx="4" fill="${rankBg}"/>
+                <text x="79" y="${y + 20}" text-anchor="middle" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="#FFFFFF">${i + 1}</text>
+                <text x="100" y="${y + 21}" font-family="${FONT_SANS}" font-size="13.5" font-weight="600" fill="#0F172A">${escapeXml(displayName)}</text>
+                <text x="312" y="${y + 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="${pColor}">${sign}${c.pctChange.toFixed(2)}%</text>
+                <text x="392" y="${y + 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${c.turnoverYi.toFixed(0)}亿</text>
+                <text x="458" y="${y + 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="600" fill="#334155">${c.limitUpMatches}家</text>
+                <text x="556" y="${y + 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="${lhbColor}">${escapeXml(lhbText)}</text>
+                <text x="576" y="${y + 21}" font-family="${FONT_SANS}" font-size="11" fill="#475569">${escapeXml(kwText.length > 14 ? `${kwText.slice(0, 14)}…` : kwText)}</text>
+                <rect x="744" y="${y + 11}" width="${barMaxW}" height="10" rx="2" fill="#E2E8F0"/>
+                <rect x="744" y="${y + 11}" width="${barW}" height="10" rx="2" fill="${scoreColor}"/>
+                <text x="932" y="${y + 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="14" font-weight="700" fill="${scoreColor}">${c.score}分</text>
+                <text x="954" y="${y + 21}" font-family="${FONT_SANS}" font-size="12" fill="#334155">${escapeXml(focusText)}</text>
+              </g>
+            `;
+          })
+          .join('\n');
+
+  const riskBadge =
+    limitBreakSummary.riskLevel === 'severe'
+      ? { bg: '#FEF2F2', border: '#FECACA', text: '#991B1B' }
+      : limitBreakSummary.riskLevel === 'caution'
+        ? { bg: '#FFFBEB', border: '#FDE68A', text: '#B45309' }
+        : { bg: '#F0FDF4', border: '#BBF7D0', text: '#0E7C5A' };
+
+  const breakRows =
+    topBreaks.length === 0
+      ? `<text x="348" y="756" text-anchor="middle" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">今日暂无炸板个股明细</text>`
+      : topBreaks
+          .map((b, i) => {
+            const by = 674 + i * 28;
+            const zebra =
+              i % 2 === 1
+                ? `<rect x="64" y="${by - 15}" width="568" height="26" rx="3" fill="#F8FAFC"/>`
+                : '';
+            const sign = b.pctChange >= 0 ? '+' : '';
+            const pColor = pctColor(b.pctChange);
+            const masked = maskStockName(b.name);
+            return `
+              <g>
+                ${zebra}
+                <text x="74" y="${by + 2}" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#0F172A">${escapeXml(masked)}</text>
+                <text x="200" y="${by + 2}" font-family="${FONT_MONO}" font-size="10.5" fill="#94A3B8">${escapeXml(b.thscode)}</text>
+                <text x="364" y="${by + 2}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="${pColor}">${sign}${b.pctChange.toFixed(2)}%</text>
+                <text x="454" y="${by + 2}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="#0E7C5A">-${b.drawdownFromLimitPct.toFixed(1)}%</text>
+                <text x="530" y="${by + 2}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${b.openTimes}次</text>
+                <text x="620" y="${by + 2}" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="#64748B">${b.turnoverRatioPct.toFixed(1)}%</text>
+              </g>
+            `;
+          })
+          .join('\n');
+
+  const maxKwCount = Math.max(...topKeywords.map((k) => k.count), 1);
+  const kwRows =
+    topKeywords.length === 0
+      ? `<text x="908" y="698" text-anchor="middle" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">今日暂无异动催化热词</text>`
+      : topKeywords
+          .map((k, i) => {
+            const ky = 594 + i * 37;
+            const barMaxW = 190;
+            const barW = Math.max(8, Math.round((k.count / maxKwCount) * barMaxW));
+            const maskedSamples = k.sampleStocks
+              .slice(0, 2)
+              .map((s) => maskStockName(s))
+              .join('、');
+            const labelText = k.keyword.length > 8 ? `${k.keyword.slice(0, 8)}…` : k.keyword;
+            return `
+              <g>
+                <text x="700" y="${ky}" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#0F172A">${escapeXml(labelText)}</text>
+                <rect x="822" y="${ky - 10}" width="${barMaxW}" height="10" rx="2" fill="#F1F5F9"/>
+                <rect x="822" y="${ky - 10}" width="${barW}" height="10" rx="2" fill="${i < 2 ? '#C81E1E' : '#475569'}"/>
+                <text x="1126" y="${ky}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="#334155">${k.count}家</text>
+                <text x="700" y="${ky + 16}" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">${escapeXml(k.sampleTag || '异动催化')} · ${escapeXml(maskedSamples || '—')}</text>
+              </g>
+            `;
+          })
+          .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
+  <rect width="1200" height="880" fill="#F5F6F8"/>
+
+  <!-- Top Header Band -->
+  <rect width="1200" height="84" fill="#0F172A"/>
+  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">概念题材热度与炸板大面监控 · 收评</text>
+  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">基于同花顺概念指数反查、炸板池回落幅度及个股异动原因聚合 · 个股名称后两位已自动脱敏</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
+  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">炸板评级：${escapeXml(limitBreakSummary.riskLabel)} · 共 ${concepts.length} 个热点概念</text>
+
+  <!-- Main Card: Top 8 Concepts -->
+  <rect x="44" y="104" width="1112" height="416" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="135" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">同花顺热点概念题材综合评分 TOP 8（含涨停反查与异动热词）</text>
+  <text x="1132" y="135" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">已剔除融资融券/沪深股通等泛化概念</text>
+
+  <line x1="68" y1="148" x2="1132" y2="148" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="166" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">排名 / 概念名称</text>
+  <text x="312" y="166" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨跌幅</text>
+  <text x="392" y="166" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">成交额</text>
+  <text x="458" y="166" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨停共振</text>
+  <text x="556" y="166" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">龙虎净额</text>
+  <text x="576" y="166" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">异动催化词</text>
+  <text x="744" y="166" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">热度评分条</text>
+  <text x="932" y="166" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">总分</text>
+  <text x="954" y="166" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">前排锚点(脱敏)</text>
+  <line x1="68" y1="173" x2="1132" y2="173" stroke="#E2E8F0" stroke-width="1"/>
+  ${conceptRows}
+
+  <!-- Bottom Left Card: Limit Break Pool & Big-Loss Warning -->
+  <rect x="44" y="540" width="608" height="290" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="570" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">炸板池明细与“大面率”预警</text>
+  <rect x="546" y="553" width="84" height="24" rx="4" fill="${riskBadge.bg}" stroke="${riskBadge.border}" stroke-width="1"/>
+  <text x="588" y="569" text-anchor="middle" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${riskBadge.text}">${escapeXml(limitBreakSummary.riskLabel)}</text>
+
+  <!-- 4 Summary KPI Boxes -->
+  <rect x="64" y="586" width="134" height="50" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="76" y="604" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">炸板家数</text>
+  <text x="76" y="627" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="#0F172A">${limitBreakSummary.count} 家</text>
+
+  <rect x="208" y="586" width="134" height="50" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="220" y="604" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">炸板率</text>
+  <text x="220" y="627" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${limitBreakSummary.brokenRatePct >= 30 ? '#C81E1E' : '#0F172A'}">${limitBreakSummary.brokenRatePct.toFixed(1)}%</text>
+
+  <rect x="352" y="586" width="134" height="50" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="364" y="604" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">距涨停均回落</text>
+  <text x="364" y="627" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="#0E7C5A">-${limitBreakSummary.avgDrawdownPct.toFixed(1)}%</text>
+
+  <rect x="496" y="586" width="134" height="50" rx="6" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="508" y="604" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">大面家数(&lt;2%)</text>
+  <text x="508" y="627" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${limitBreakSummary.bigLossCount >= 5 ? '#C81E1E' : '#0F172A'}">${limitBreakSummary.bigLossCount} 家</text>
+
+  <!-- Break Pool Mini Table -->
+  <text x="74" y="654" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">股票(脱敏)</text>
+  <text x="364" y="654" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">收盘涨幅</text>
+  <text x="454" y="654" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">回落幅度</text>
+  <text x="530" y="654" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">炸板</text>
+  <text x="620" y="654" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">换手率</text>
+  <line x1="64" y1="659" x2="632" y2="659" stroke="#E2E8F0" stroke-width="1"/>
+  ${breakRows}
+  <text x="68" y="817" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">${escapeXml(limitBreakSummary.note)}</text>
+
+  <!-- Bottom Right Card: Anomaly Keywords TOP 6 -->
+  <rect x="676" y="540" width="480" height="290" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="700" y="570" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">今日个股异动催化热词 TOP 6</text>
+  <line x1="700" y1="579" x2="1132" y2="579" stroke="#F1F5F9" stroke-width="1"/>
+  ${kwRows}
+
+  <!-- Footer -->
+  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">A股收盘量化复盘引擎 · 量化数据自动生成，仅供参考，不构成任何投资建议</text>
+  <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 04 / CONCEPTS &amp; BREAKS</text>
+</svg>`;
+}
+
+/**
+ * Card 5: 顶底量化定位与阶梯仓位分布图 (1200 x 880)
+ * Upper-left: primary index (上证指数) price channel (Close, MA20, MA60, Bollinger Bands, anchors)
+ * Upper-right: 5-zone stepwise position distribution ladder (exact point ranges & target %)
+ * Bottom: 8 core indices top/bottom temperature, RSI14, price percentile, buy/trim anchors & suggested band
+ */
+export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, topBottom } = payload;
+  const primary =
+    topBottom.indices.find((i) => i.thscode === topBottom.primaryIndexCode) || topBottom.indices[0];
+
+  const stageColor = (risk: number) =>
+    risk <= 24 ? '#065F46' : risk <= 42 ? '#0E7C5A' : risk <= 60 ? '#B45309' : risk <= 77 ? '#C81E1E' : '#991B1B';
+
+  const zoneColor = (tone: string) => {
+    switch (tone) {
+      case 'buy_strong':
+        return '#065F46';
+      case 'buy':
+        return '#0E7C5A';
+      case 'hold':
+        return '#64748B';
+      case 'trim':
+        return '#D97706';
+      default:
+        return '#C81E1E';
+    }
+  };
+
+  // Price channel SVG geometry inside left card (x: 44..648, y: 104..496)
+  let chartSvg = `<text x="346" y="310" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">历史日线数据不足</text>`;
+  if (primary && primary.historySeries.length >= 2) {
+    const s = primary.historySeries;
+    const cx0 = 104;
+    const cy0 = 186;
+    const cw = 468;
+    const ch = 228;
+    const vals: number[] = [primary.bottomAnchor, primary.topAnchor];
+    for (const pt of s) {
+      vals.push(pt.close);
+      if (pt.bollUpper !== null) vals.push(pt.bollUpper);
+      if (pt.bollLower !== null) vals.push(pt.bollLower);
+      if (pt.ma60 !== null) vals.push(pt.ma60);
+    }
+    const rMin = Math.min(...vals);
+    const rMax = Math.max(...vals);
+    const pad = (rMax - rMin || 1) * 0.08;
+    const minY = rMin - pad;
+    const maxY = rMax + pad;
+    const span = maxY - minY || 1;
+    const xOf = (i: number) => cx0 + (i / (s.length - 1)) * cw;
+    const yOf = (v: number) => cy0 + (1 - (v - minY) / span) * ch;
+
+    const gridLines = [0, 0.25, 0.5, 0.75, 1]
+      .map((t) => {
+        const val = minY + span * t;
+        const py = yOf(val);
+        return `
+          <line x1="${cx0}" y1="${py.toFixed(1)}" x2="${cx0 + cw}" y2="${py.toFixed(1)}" stroke="#F1F5F9" stroke-width="1"/>
+          <text x="${cx0 - 8}" y="${(py + 4).toFixed(1)}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="#94A3B8">${val.toFixed(0)}</text>
+        `;
+      })
+      .join('');
+
+    const bbIdx = s
+      .map((pt, i) => (pt.bollUpper !== null && pt.bollLower !== null ? i : -1))
+      .filter((i) => i >= 0);
+    let bbArea = '';
+    if (bbIdx.length >= 2) {
+      const up = bbIdx.map((i) => `${xOf(i).toFixed(1)},${yOf(s[i].bollUpper!).toFixed(1)}`);
+      const dn = [...bbIdx].reverse().map((i) => `${xOf(i).toFixed(1)},${yOf(s[i].bollLower!).toFixed(1)}`);
+      bbArea = `<path d="M ${up.join(' L ')} L ${dn.join(' L ')} Z" fill="#3B82F6" fill-opacity="0.10"/>`;
+    }
+
+    const buildLine = (getter: (pt: (typeof s)[number]) => number | null) => {
+      const parts: string[] = [];
+      s.forEach((pt, i) => {
+        const v = getter(pt);
+        if (v !== null) parts.push(`${parts.length === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`);
+      });
+      return parts.join(' ');
+    };
+
+    const topY = yOf(primary.topAnchor);
+    const botY = yOf(primary.bottomAnchor);
+    const lastX = xOf(s.length - 1);
+    const lastY = yOf(primary.lastPrice);
+    const labelY = Math.abs(lastY - topY) < 14 ? lastY + 15 : Math.abs(lastY - botY) < 14 ? lastY - 8 : lastY + 4;
+
+    const xTicks = [0, Math.floor((s.length - 1) / 3), Math.floor(((s.length - 1) * 2) / 3), s.length - 1]
+      .map(
+        (idx) =>
+          `<text x="${xOf(idx).toFixed(1)}" y="${cy0 + ch + 18}" text-anchor="${idx === 0 ? 'start' : idx === s.length - 1 ? 'end' : 'middle'}" font-family="${FONT_MONO}" font-size="10.5" fill="#94A3B8">${escapeXml(s[idx].date.slice(5))}</text>`
+      )
+      .join('');
+
+    chartSvg = `
+      ${gridLines}
+      ${bbArea}
+      <line x1="${cx0}" y1="${topY.toFixed(1)}" x2="${cx0 + cw}" y2="${topY.toFixed(1)}" stroke="#C81E1E" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <text x="${cx0 + cw + 6}" y="${(topY + 4).toFixed(1)}" font-family="${FONT_MONO}" font-size="10.5" font-weight="600" fill="#C81E1E">减仓 ${primary.topAnchor}</text>
+      <line x1="${cx0}" y1="${botY.toFixed(1)}" x2="${cx0 + cw}" y2="${botY.toFixed(1)}" stroke="#0E7C5A" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <text x="${cx0 + cw + 6}" y="${(botY + 4).toFixed(1)}" font-family="${FONT_MONO}" font-size="10.5" font-weight="600" fill="#0E7C5A">低吸 ${primary.bottomAnchor}</text>
+      ${buildLine((pt) => pt.ma60) ? `<path d="${buildLine((pt) => pt.ma60)}" fill="none" stroke="#64748B" stroke-width="1.4" stroke-dasharray="4 3"/>` : ''}
+      ${buildLine((pt) => pt.ma20) ? `<path d="${buildLine((pt) => pt.ma20)}" fill="none" stroke="#D97706" stroke-width="1.7"/>` : ''}
+      <path d="${buildLine((pt) => pt.close)}" fill="none" stroke="#0F172A" stroke-width="2.2" stroke-linejoin="round"/>
+      <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="4.5" fill="#C81E1E" stroke="#FFFFFF" stroke-width="1.5"/>
+      <text x="${(lastX + 7).toFixed(1)}" y="${labelY.toFixed(1)}" font-family="${FONT_MONO}" font-size="10.5" font-weight="700" fill="#0F172A">现 ${primary.lastPrice.toFixed(0)}</text>
+      ${xTicks}
+    `;
+  }
+
+  // Right card: 5-zone stepwise position ladder (x: 672..1156, y: 104..496)
+  const ladderRows = (primary?.zones || [])
+    .map((z, i) => {
+      const zy = 166 + i * 58;
+      const barMaxW = 360;
+      const fillW = Math.max(8, Math.round((z.targetTotalPct / 100) * barMaxW));
+      const c = zoneColor(z.tone);
+      const stroke = z.isCurrent ? '#0F172A' : '#E2E8F0';
+      const sw = z.isCurrent ? 1.8 : 1;
+      const bg = z.isCurrent ? '#F8FAFC' : '#FFFFFF';
+      const deltaStr =
+        z.stepActionPct === 0 ? z.actionLabel : `${z.actionLabel} (${z.stepActionPct > 0 ? '+' : ''}${z.stepActionPct}%)`;
+      const curTag = z.isCurrent
+        ? `<rect x="242" y="${zy + 6}" width="54" height="17" rx="3" fill="#0F172A"/><text x="269" y="${zy + 18}" text-anchor="middle" font-family="${FONT_SANS}" font-size="10" font-weight="600" fill="#FFFFFF">当前所在</text>`
+        : '';
+      return `
+        <g>
+          <rect x="692" y="${zy}" width="444" height="49" rx="6" fill="${bg}" stroke="${stroke}" stroke-width="${sw}"/>
+          <text x="706" y="${zy + 19}" font-family="${FONT_SANS}" font-size="12.5" font-weight="700" fill="${c}">${escapeXml(z.label)}</text>
+          <text x="786" y="${zy + 19}" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="#0F172A">${escapeXml(z.rangeText)}</text>
+          ${curTag}
+          <text x="1122" y="${zy + 19}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="700" fill="${c}">目标 ${z.targetTotalPct}%</text>
+          <rect x="706" y="${zy + 28}" width="${barMaxW}" height="10" rx="2" fill="#E2E8F0"/>
+          <rect x="706" y="${zy + 28}" width="${fillW}" height="10" rx="2" fill="${c}"/>
+          <text x="1122" y="${zy + 37}" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" fill="#475569">${escapeXml(deltaStr)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  // Fix x coordinate for curTag inside right card (offset +692)
+  const ladderRowsAligned = ladderRows.replace('x="242"', 'x="920"').replace('x="269"', 'x="947"');
+
+  // Bottom card: 8 core indices comparison table (x: 44..1156, y: 518..832)
+  const tableRows = topBottom.indices
+    .slice(0, 8)
+    .map((r, i) => {
+      const ry = 588 + i * 29;
+      const zebra =
+        i % 2 === 1 ? `<rect x="58" y="${ry - 17}" width="1084" height="27" rx="3" fill="#F8FAFC"/>` : '';
+      const sc = stageColor(r.riskPositionScore);
+      const pc = pctColor(r.pctChange);
+      const sign = r.pctChange >= 0 ? '+' : '';
+      return `
+        <g>
+          ${zebra}
+          <text x="72" y="${ry + 1}" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#0F172A">${escapeXml(r.name)}</text>
+          <text x="190" y="${ry + 1}" font-family="${FONT_MONO}" font-size="10.5" fill="#94A3B8">${escapeXml(r.thscode)}</text>
+          <text x="348" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="600" fill="${pc}">${r.lastPrice.toFixed(2)}</text>
+          <text x="424" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="${pc}">${sign}${r.pctChange.toFixed(2)}%</text>
+          <text x="514" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${r.technicals.pricePercentile.toFixed(0)}%</text>
+          <text x="598" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${r.technicals.rsi14.toFixed(1)}</text>
+          <text x="680" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${(r.technicals.bollPercentB * 100).toFixed(0)}%</text>
+          <text x="760" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="700" fill="${sc}">${r.riskPositionScore}</text>
+          <text x="782" y="${ry + 1}" font-family="${FONT_SANS}" font-size="12" font-weight="600" fill="${sc}">${escapeXml(r.stageLabel)}</text>
+          <text x="942" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="#0E7C5A">≤ ${r.bottomAnchor}</text>
+          <text x="1032" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="#C81E1E">≥ ${r.topAnchor}</text>
+          <text x="1130" y="${ry + 1}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="700" fill="#0F172A">${escapeXml(r.suggestedPositionBand)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  const overallColor = stageColor(topBottom.overallRiskScore);
+  const sigTexts = (primary?.signals || [])
+    .slice(0, 5)
+    .map((sig) => `${sig.name} ${sig.reading}`)
+    .join('  ·  ');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
+  <rect width="1200" height="880" fill="#F5F6F8"/>
+
+  <!-- Top Header Band -->
+  <rect width="1200" height="84" fill="#0F172A"/>
+  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">顶底量化定位与阶梯仓位分布 · 收评</text>
+  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">基于 MA20/60、布林带(20,2)、RSI(14)、MACD、ATR 波动率与情绪逆向温度合成 · 量化参考区间</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${overallColor === '#B45309' ? '#FBBF24' : '#34D399'}">建议仓位 ${escapeXml(topBottom.recommendedTotalPositionBand)}</text>
+  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">全市场顶底分 ${topBottom.overallRiskScore}/100 · ${escapeXml(topBottom.overallStageLabel)} · ${escapeXml(tradeDate)}</text>
+
+  <!-- Upper Left: Primary Index Price Channel -->
+  <rect x="44" y="104" width="604" height="392" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="135" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">${escapeXml(primary?.name || '上证指数')} 价格通道与顶底锚点</text>
+  <text x="626" y="135" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="${overallColor}">顶底分 ${primary?.riskPositionScore ?? 50} · ${escapeXml(primary?.stageLabel || '-')}</text>
+  <text x="68" y="156" font-family="${FONT_SANS}" font-size="11" fill="#64748B">黑线: 收盘  ·  橙线: MA20  ·  灰虚线: MA60  ·  蓝带: 布林通道(20,2)</text>
+  <line x1="68" y1="168" x2="626" y2="168" stroke="#F1F5F9" stroke-width="1"/>
+  ${chartSvg}
+  <line x1="68" y1="454" x2="626" y2="454" stroke="#F1F5F9" stroke-width="1"/>
+  <text x="68" y="476" font-family="${FONT_MONO}" font-size="10.5" fill="#475569">${escapeXml(sigTexts)}</text>
+
+  <!-- Upper Right: 5-Zone Stepwise Position Ladder -->
+  <rect x="672" y="104" width="484" height="392" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="692" y="135" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">点位阶梯仓位分布图（${escapeXml(primary?.shortName || '上证')}）</text>
+  <text x="692" y="155" font-family="${FONT_SANS}" font-size="11" fill="#64748B">从高到低 5 档买卖区，数字为该区间对应的目标累计总仓位</text>
+  ${ladderRowsAligned}
+  <text x="692" y="476" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">提示：仅作分批仓位管理参考，跌破关键支撑需配合止损与量能判断。</text>
+
+  <!-- Bottom Card: 8 Core Indices Top/Bottom Matrix -->
+  <rect x="44" y="518" width="1112" height="314" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="547" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">八大核心指数顶底位置与建议仓位总览</text>
+  <text x="1132" y="547" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="#64748B">顶底分越低越接近底部吸纳区，越高越接近顶部减仓区</text>
+  <line x1="68" y1="556" x2="1132" y2="556" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="72" y="570" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">指数</text>
+  <text x="348" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">现价</text>
+  <text x="424" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">涨跌幅</text>
+  <text x="514" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">60日分位</text>
+  <text x="598" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">RSI(14)</text>
+  <text x="680" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">布林%B</text>
+  <text x="760" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">顶底分</text>
+  <text x="782" y="570" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">阶段判断</text>
+  <text x="942" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">低吸锚点</text>
+  <text x="1032" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">减仓锚点</text>
+  <text x="1130" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">建议仓位</text>
+  <line x1="68" y1="575" x2="1132" y2="575" stroke="#E2E8F0" stroke-width="1"/>
+  ${tableRows}
+
+  <!-- Footer -->
+  <text x="44" y="856" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">A股收盘量化复盘引擎 · 量化数据自动生成，仅供参考，不构成任何投资建议</text>
+  <text x="1156" y="856" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 05 / TOP-BOTTOM &amp; POSITION</text>
 </svg>`;
 }

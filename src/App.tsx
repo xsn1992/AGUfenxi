@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   BarChart3,
   Activity,
+  Compass,
   FileText,
   Send,
   RefreshCw,
@@ -21,13 +22,15 @@ import { SectorsView } from './components/SectorsView';
 import { EmotionCapitalView } from './components/EmotionCapitalView';
 import { ReportForecastView } from './components/ReportForecastView';
 import { SchedulerDingTalkView } from './components/SchedulerDingTalkView';
+import { TopBottomPositionView } from './components/TopBottomPositionView';
 
-type TabKey = 'overview' | 'sectors' | 'emotion' | 'report' | 'dingtalk';
+type TabKey = 'overview' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: '收盘总览', icon: LayoutDashboard },
   { key: 'sectors', label: '板块评分', icon: BarChart3 },
   { key: 'emotion', label: '情绪与资金', icon: Activity },
+  { key: 'positions', label: '顶底与仓位', icon: Compass },
   { key: 'report', label: '深度复盘', icon: FileText },
   { key: 'dingtalk', label: '定时与钉钉', icon: Send },
 ];
@@ -36,6 +39,7 @@ const TAB_TITLES: Record<TabKey, string> = {
   overview: '收盘量化总览',
   sectors: '行业板块五维量化评分',
   emotion: '指数情绪打分与短线资金生态',
+  positions: '顶底量化定位与阶梯仓位分布',
   report: '深度复盘、操作建议与明日预测',
   dingtalk: '18:00 自动复盘与钉钉 API 推送',
 };
@@ -343,11 +347,13 @@ export default function App() {
               {activeTab === 'sectors' && (
                 <SectorsView
                   sectors={market.sectors}
+                  concepts={market.concepts}
                   selectedSectorCode={selectedSectorCode}
                   onSelectSectorCode={setSelectedSectorCode}
                 />
               )}
               {activeTab === 'emotion' && <EmotionCapitalView data={market} />}
+              {activeTab === 'positions' && <TopBottomPositionView data={market.topBottom} />}
               {activeTab === 'report' && (
                 <ReportForecastView
                   reports={reports}

@@ -1,0 +1,535 @@
+import { useState } from 'react';
+import type { IndexTopBottomAnalysis, PricePositionZone, TopBottomPayload, TopBottomStage } from '../types/market';
+import { getPctColorClass } from './Charts';
+
+interface TopBottomPositionViewProps {
+  data: TopBottomPayload;
+}
+
+function getStageTone(stage: TopBottomStage): { text: string; bg: string; border: string } {
+  switch (stage) {
+    case 'deep_bottom':
+      return { text: 'text-[#065F46]', bg: 'bg-[#ECFDF5]', border: 'border-[#A7F3D0]' };
+    case 'accumulation':
+      return { text: 'text-[#0E7C5A]', bg: 'bg-[#F0FDF4]', border: 'border-[#BBF7D0]' };
+    case 'balanced':
+      return { text: 'text-[#B45309]', bg: 'bg-[#FFFBEB]', border: 'border-[#FDE68A]' };
+    case 'distribution':
+      return { text: 'text-[#C81E1E]', bg: 'bg-[#FEF2F2]', border: 'border-[#FECACA]' };
+    case 'top_alert':
+      return { text: 'text-[#991B1B]', bg: 'bg-[#FEE2E2]', border: 'border-[#FCA5A5]' };
+  }
+}
+
+function zoneBarColor(tone: PricePositionZone['tone']): string {
+  switch (tone) {
+    case 'buy_strong':
+      return 'bg-[#065F46]';
+    case 'buy':
+      return 'bg-[#0E7C5A]';
+    case 'hold':
+      return 'bg-[#64748B]';
+    case 'trim':
+      return 'bg-[#D97706]';
+    case 'sell':
+      return 'bg-[#C81E1E]';
+  }
+}
+
+function zoneTextColor(tone: PricePositionZone['tone']): string {
+  switch (tone) {
+    case 'buy_strong':
+      return 'text-[#065F46]';
+    case 'buy':
+      return 'text-[#0E7C5A]';
+    case 'hold':
+      return 'text-slate-700';
+    case 'trim':
+      return 'text-[#B45309]';
+    case 'sell':
+      return 'text-[#C81E1E]';
+  }
+}
+
+function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
+  const series = analysis.historySeries;
+  const W = 720;
+  const H = 310;
+  const padL = 58;
+  const padR = 76;
+  const padT = 22;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  if (series.length < 2) {
+    return (
+      <div className="h-[310px] flex items-center justify-center text-sm text-slate-400">
+        历史日线样本不足，暂无法绘制通道图
+      </div>
+    );
+  }
+
+  const anchorPrices = [
+    analysis.bottomAnchor,
+    analysis.topAnchor,
+    analysis.zones[0]?.minPrice ?? analysis.topAnchor,
+    analysis.zones[3]?.minPrice ?? analysis.bottomAnchor,
+  ];
+  const allVals: number[] = [...anchorPrices];
+  for (const s of series) {
+    allVals.push(s.close);
+    if (s.bollUpper !== null) allVals.push(s.bollUpper);
+    if (s.bollLower !== null) allVals.push(s.bollLower);
+    if (s.ma60 !== null) allVals.push(s.ma60);
+  }
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const margin = (rawMax - rawMin || 1) * 0.08;
+  const minY = rawMin - margin;
+  const maxY = rawMax + margin;
+  const spanY = maxY - minY || 1;
+
+  const xOf = (i: number) => padL + (i / (series.length - 1)) * plotW;
+  const yOf = (v: number) => padT + (1 - (v - minY) / spanY) * plotH;
+
+  // Build Bollinger shaded area
+  const bbIndices = series
+    .map((s, i) => (s.bollUpper !== null && s.bollLower !== null ? i : -1))
+    .filter((i) => i >= 0);
+  let bbArea = '';
+  if (bbIndices.length >= 2) {
+    const upperPts = bbIndices.map((i) => `${xOf(i).toFixed(1)},${yOf(series[i].bollUpper!).toFixed(1)}`);
+    const lowerPts = [...bbIndices]
+      .reverse()
+      .map((i) => `${xOf(i).toFixed(1)},${yOf(series[i].bollLower!).toFixed(1)}`);
+    bbArea = `M ${upperPts.join(' L ')} L ${lowerPts.join(' L ')} Z`;
+  }
+
+  const buildLine = (getter: (s: (typeof series)[number]) => number | null) => {
+    const pts: string[] = [];
+    series.forEach((s, i) => {
+      const v = getter(s);
+      if (v !== null) pts.push(`${pts.length === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`);
+    });
+    return pts.join(' ');
+  };
+
+  const closePath = buildLine((s) => s.close);
+  const ma20Path = buildLine((s) => s.ma20);
+  const ma60Path = buildLine((s) => s.ma60);
+
+  const gridTicks = 5;
+  const yTicks = Array.from({ length: gridTicks }, (_, i) => minY + (spanY * i) / (gridTicks - 1));
+  const lastX = xOf(series.length - 1);
+  const lastY = yOf(analysis.lastPrice);
+
+  const topLineY = yOf(analysis.topAnchor);
+  const botLineY = yOf(analysis.bottomAnchor);
+
+  const xLabelIndices = [0, Math.floor((series.length - 1) / 3), Math.floor(((series.length - 1) * 2) / 3), series.length - 1];
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full h-auto block"
+      role="img"
+      aria-label={`${analysis.name} 价格通道、均线与顶底锚点图`}
+    >
+      {/* Horizontal grid & Y axis */}
+      {yTicks.map((val, idx) => {
+        const py = yOf(val);
+        return (
+          <g key={idx}>
+            <line x1={padL} y1={py} x2={W - padR} y2={py} stroke="#F1F5F9" strokeWidth="1" />
+            <text
+              x={padL - 8}
+              y={py + 4}
+              textAnchor="end"
+              className="font-mono fill-slate-400"
+              fontSize="10.5"
+            >
+              {val.toFixed(0)}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Shaded Bollinger Bands */}
+      {bbArea && <path d={bbArea} fill="#3B82F6" fillOpacity="0.08" />}
+
+      {/* Buy / Trim anchor dashed bands */}
+      <line
+        x1={padL}
+        y1={topLineY}
+        x2={W - padR}
+        y2={topLineY}
+        stroke="#C81E1E"
+        strokeWidth="1.2"
+        strokeDasharray="4 4"
+      />
+      <text x={W - padR + 6} y={topLineY + 4} className="font-mono fill-[#C81E1E] font-medium" fontSize="10.5">
+        减仓 {analysis.topAnchor}
+      </text>
+
+      <line
+        x1={padL}
+        y1={botLineY}
+        x2={W - padR}
+        y2={botLineY}
+        stroke="#0E7C5A"
+        strokeWidth="1.2"
+        strokeDasharray="4 4"
+      />
+      <text x={W - padR + 6} y={botLineY + 4} className="font-mono fill-[#0E7C5A] font-medium" fontSize="10.5">
+        低吸 {analysis.bottomAnchor}
+      </text>
+
+      {/* MA60 & MA20 */}
+      {ma60Path && <path d={ma60Path} fill="none" stroke="#64748B" strokeWidth="1.3" strokeDasharray="3 2" />}
+      {ma20Path && <path d={ma20Path} fill="none" stroke="#D97706" strokeWidth="1.5" />}
+
+      {/* Close Price */}
+      <path d={closePath} fill="none" stroke="#0F172A" strokeWidth="2.1" strokeLinejoin="round" />
+
+      {/* Current price marker */}
+      <circle cx={lastX} cy={lastY} r="4.5" fill="#C81E1E" stroke="#FFFFFF" strokeWidth="1.5" />
+      <text
+        x={lastX + 7}
+        y={Math.abs(lastY - topLineY) < 13 ? lastY + 14 : Math.abs(lastY - botLineY) < 13 ? lastY - 8 : lastY + 4}
+        className="font-mono fill-[#0F172A] font-semibold"
+        fontSize="10.5"
+      >
+        现 {analysis.lastPrice.toFixed(0)}
+      </text>
+
+      {/* X axis date ticks */}
+      {xLabelIndices.map((idx) => (
+        <text
+          key={idx}
+          x={xOf(idx)}
+          y={H - 12}
+          textAnchor={idx === 0 ? 'start' : idx === series.length - 1 ? 'end' : 'middle'}
+          className="font-mono fill-slate-400"
+          fontSize="10.5"
+        >
+          {series[idx].date.slice(5)}
+        </text>
+      ))}
+    </svg>
+  );
+}
+
+export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
+  const [selectedCode, setSelectedCode] = useState(data.primaryIndexCode);
+  const active = data.indices.find((i) => i.thscode === selectedCode) || data.indices[0];
+  const overallTone = getStageTone(data.overallStage);
+
+  if (!active) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-lg p-10 text-center text-sm text-slate-500">
+        暂无可用的指数历史日线数据用于顶底与仓位测算。
+      </div>
+    );
+  }
+
+  const activeTone = getStageTone(active.stage);
+
+  return (
+    <div className="space-y-6">
+      {/* Row 1: Overall Market Top/Bottom Anchor Summary */}
+      <section className="bg-white border border-slate-200 rounded-lg p-6">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div className="lg:col-span-3 space-y-2 lg:border-r lg:border-slate-100 lg:pr-6">
+            <div className="text-xs text-slate-500">全市场顶底温度（0底 / 100顶）</div>
+            <div className="flex items-baseline gap-2.5">
+              <span className="text-4xl font-mono font-bold tabular-nums text-slate-900">
+                {data.overallRiskScore}
+              </span>
+              <span
+                className={`px-2 py-0.5 text-xs font-semibold rounded-sm border ${overallTone.bg} ${overallTone.border} ${overallTone.text}`}
+              >
+                {data.overallStageLabel}
+              </span>
+            </div>
+            <div className="w-full h-2 rounded-xs overflow-hidden bg-gradient-to-r from-[#065F46] via-[#D97706] to-[#991B1B] relative">
+              <div
+                className="w-1.5 h-3.5 bg-slate-900 border border-white -top-0.5 absolute -translate-x-1/2 rounded-xs"
+                style={{ left: `${Math.max(2, Math.min(98, data.overallRiskScore))}%` }}
+              />
+            </div>
+            <div className="flex justify-between text-[10.5px] text-slate-400">
+              <span>0 极度底部</span>
+              <span>50 中枢</span>
+              <span>100 顶部警惕</span>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6 space-y-1.5">
+            <div className="text-xs text-slate-500">
+              {data.tradeDate} · 多因子顶底位置与仓位建议（基于 MA20/60、布林带、RSI14、MACD、ATR 与情绪）
+            </div>
+            <h2 className="text-lg font-semibold text-slate-900">
+              建议总仓位区间：{data.recommendedTotalPositionBand}（基准 {data.recommendedTotalPositionPct}%）
+            </h2>
+            <p className="text-sm text-slate-600 leading-relaxed">{data.summary}</p>
+          </div>
+
+          <div className="lg:col-span-3 lg:border-l lg:border-slate-100 lg:pl-6 text-xs text-slate-500 space-y-1.5 leading-relaxed">
+            <div className="font-semibold text-slate-800">使用说明</div>
+            <div>本模型输出分批买卖的量化概率锚点与仓位配比，不预测绝对最高/最低点。</div>
+            <div>建议结合成交量变化与个人风险偏好分批执行。</div>
+          </div>
+        </div>
+      </section>
+
+      {/* Row 2: 8-Index Switcher */}
+      <div className="flex flex-wrap items-center gap-1.5 p-1.5 bg-white border border-slate-200 rounded-lg">
+        {data.indices.map((idx) => {
+          const isSelected = idx.thscode === active.thscode;
+          return (
+            <button
+              key={idx.thscode}
+              type="button"
+              onClick={() => setSelectedCode(idx.thscode)}
+              className={`px-3 py-1.5 text-xs font-medium rounded-sm transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1.5 ${
+                isSelected
+                  ? 'bg-[#0F172A] text-white'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              <span>{idx.shortName}</span>
+              <span
+                className={`font-mono text-[11px] ${
+                  isSelected
+                    ? 'text-slate-300'
+                    : idx.riskPositionScore <= 38
+                      ? 'text-[#0E7C5A]'
+                      : idx.riskPositionScore >= 65
+                        ? 'text-[#C81E1E]'
+                        : 'text-slate-400'
+                }`}
+              >
+                {idx.riskPositionScore}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Row 3: Price Channel Chart + Stepwise Position Distribution Ladder */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+        {/* Left: Channel Chart & Indicator Reading */}
+        <section className="xl:col-span-7 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+            <div>
+              <div className="text-xs text-slate-500">
+                {active.thscode} · 近 {Math.min(60, active.historySeries.length)} 个交易日通道与锚点
+              </div>
+              <div className="flex items-baseline gap-2.5 mt-0.5">
+                <h3 className="text-lg font-semibold text-slate-900">{active.name}</h3>
+                <span className={`font-mono font-semibold tabular-nums ${getPctColorClass(active.pctChange)}`}>
+                  {active.lastPrice.toFixed(2)} ({active.pctChange >= 0 ? '+' : ''}{active.pctChange.toFixed(2)}%)
+                </span>
+              </div>
+            </div>
+            <div className="text-right">
+              <span
+                className={`px-2 py-0.5 text-xs font-semibold rounded-sm border ${activeTone.bg} ${activeTone.border} ${activeTone.text}`}
+              >
+                {active.stageLabel} · {active.riskPositionScore}分
+              </span>
+              <div className="text-[11px] text-slate-500 mt-1">
+                参考仓位 <span className="font-mono font-semibold text-slate-900">{active.suggestedPositionBand}</span>
+              </div>
+            </div>
+          </div>
+
+          <PriceChannelChart analysis={active} />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-500 pt-1">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-[#0F172A] inline-block" /> 收盘价
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-[#D97706] inline-block" /> MA20
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-0.5 bg-[#64748B] border-t border-dashed border-slate-500 inline-block" /> MA60
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 h-2 bg-blue-500/15 inline-block border border-blue-200" /> 布林带(20,2)
+              </span>
+            </div>
+            <span className="font-mono text-slate-400">
+              ATR(14) ≈ {active.technicals.atr14.toFixed(1)} 点
+            </span>
+          </div>
+
+          {/* Key technical signal boxes */}
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100">
+            {active.signals.map((sig) => (
+              <div key={sig.name} className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
+                <div className="text-[10.5px] text-slate-500 truncate">{sig.name}</div>
+                <div
+                  className={`text-sm font-mono font-semibold tabular-nums mt-0.5 ${
+                    sig.bias === 'bottom'
+                      ? 'text-[#0E7C5A]'
+                      : sig.bias === 'top'
+                        ? 'text-[#C81E1E]'
+                        : 'text-slate-800'
+                  }`}
+                >
+                  {sig.reading}
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5">
+                  {sig.bias === 'bottom' ? '偏低/支撑' : sig.bias === 'top' ? '偏高/压力' : '中性区间'}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Right: Stepwise Position Distribution Ladder */}
+        <section className="xl:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-4">
+          <div>
+            <div className="pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-slate-900">点位阶梯仓位分布图（{active.shortName}）</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                按布林带、MA20/MA60 与 ATR 波动率自动划定 5 档买卖点位及目标总仓位
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-3">
+              {active.zones.map((z) => (
+                <div
+                  key={z.id}
+                  className={`p-3 rounded-md border transition-colors ${
+                    z.isCurrent
+                      ? 'bg-slate-50 border-slate-900 shadow-xs'
+                      : 'bg-white border-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`text-xs font-semibold whitespace-nowrap ${zoneTextColor(z.tone)}`}>
+                        {z.label}
+                      </span>
+                      <span className="text-xs font-mono font-semibold text-slate-900 whitespace-nowrap">
+                        {z.rangeText}
+                      </span>
+                      {z.isCurrent && (
+                        <span className="text-[10px] font-semibold bg-[#0F172A] text-white px-1.5 py-0.5 rounded-xs whitespace-nowrap">
+                          当前所在
+                        </span>
+                      )}
+                    </div>
+                    <span className={`text-xs font-mono font-semibold whitespace-nowrap ${zoneTextColor(z.tone)}`}>
+                      目标 {z.targetTotalPct}%
+                    </span>
+                  </div>
+
+                  <div className="mt-2 h-2.5 w-full bg-slate-100 rounded-xs overflow-hidden">
+                    <div
+                      className={`h-full ${zoneBarColor(z.tone)} transition-all`}
+                      style={{ width: `${z.targetTotalPct}%` }}
+                    />
+                  </div>
+
+                  <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                    <span className="truncate">{z.note}</span>
+                    <span className="font-mono shrink-0 text-slate-700">
+                      {z.actionLabel}
+                      {z.stepActionPct !== 0 ? ` (${z.stepActionPct > 0 ? '+' : ''}${z.stepActionPct}%)` : ''}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-600 pt-3 border-t border-slate-100 leading-relaxed">
+            {active.verdict}
+          </p>
+        </section>
+      </div>
+
+      {/* Row 4: All 8 Core Indices Top/Bottom Comparison Table */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-semibold text-slate-900">八大核心指数顶底位置与建议仓位总览</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              点击任意行切换上方通道图与五档阶梯仓位分布
+            </p>
+          </div>
+          <span className="text-xs text-slate-400">数据源：同花顺扶摇 120 日历史日线</span>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+              <tr>
+                <th className="py-2.5 pl-5 pr-2 text-left font-medium whitespace-nowrap">指数</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">收盘点位</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">60日分位</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">RSI(14)</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">布林%B</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">顶底分</th>
+                <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">阶段判断</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">低吸锚点</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">减仓锚点</th>
+                <th className="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">建议仓位</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data.indices.map((row) => {
+                const isSelected = row.thscode === active.thscode;
+                const tone = getStageTone(row.stage);
+                return (
+                  <tr
+                    key={row.thscode}
+                    onClick={() => setSelectedCode(row.thscode)}
+                    className={`cursor-pointer transition-colors ${isSelected ? 'bg-slate-100/90' : 'hover:bg-slate-50'}`}
+                  >
+                    <td className="py-3 pl-5 pr-2 whitespace-nowrap">
+                      <div className="font-medium text-slate-900">{row.name}</div>
+                      <div className="text-[11px] font-mono text-slate-400">{row.thscode}</div>
+                    </td>
+                    <td className={`py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(row.pctChange)}`}>
+                      {row.lastPrice.toFixed(2)}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      {row.technicals.pricePercentile.toFixed(0)}%
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      {row.technicals.rsi14.toFixed(1)}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
+                      {(row.technicals.bollPercentB * 100).toFixed(0)}%
+                    </td>
+                    <td className={`py-3 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${tone.text}`}>
+                      {row.riskPositionScore}
+                    </td>
+                    <td className={`py-3 px-2 text-xs font-medium whitespace-nowrap ${tone.text}`}>
+                      {row.stageLabel}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-[#0E7C5A] whitespace-nowrap">
+                      ≤ {row.bottomAnchor}
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-[#C81E1E] whitespace-nowrap">
+                      ≥ {row.topAnchor}
+                    </td>
+                    <td className="py-3 pl-2 pr-5 text-right font-mono font-semibold tabular-nums text-slate-900 whitespace-nowrap">
+                      {row.suggestedPositionBand}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </div>
+  );
+}

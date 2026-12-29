@@ -67,6 +67,38 @@ export async function generateGeminiDeepReport(
       reason: u.reason,
       sealMoneyWan: u.sealMoneyWan,
     })),
+    topConcepts: payload.concepts.slice(0, 8).map((c) => ({
+      name: c.name,
+      score: c.score,
+      pctChange: c.pctChange,
+      turnoverYi: c.turnoverYi,
+      limitUpMatches: c.limitUpMatches,
+      lhbNetWan: c.lhbNetWan,
+      anomalyKeywords: c.anomalyKeywords,
+      focusStocks: c.focusStocks,
+    })),
+    limitBreakSummary: payload.limitBreakSummary,
+    anomalyKeywords: payload.anomalyKeywords.slice(0, 8).map((k) => ({
+      keyword: k.keyword,
+      count: k.count,
+      sampleTag: k.sampleTag,
+      sampleStocks: k.sampleStocks,
+    })),
+    topBottom: {
+      overallStageLabel: payload.topBottom.overallStageLabel,
+      overallRiskScore: payload.topBottom.overallRiskScore,
+      recommendedTotalPositionBand: payload.topBottom.recommendedTotalPositionBand,
+      indices: payload.topBottom.indices.map((a) => ({
+        name: a.name,
+        stageLabel: a.stageLabel,
+        riskPositionScore: a.riskPositionScore,
+        suggestedPositionBand: a.suggestedPositionBand,
+        bottomAnchor: a.bottomAnchor,
+        topAnchor: a.topAnchor,
+        rsi14: a.technicals.rsi14,
+        pricePercentile: a.technicals.pricePercentile,
+      })),
+    },
   };
 
   const schema = {
