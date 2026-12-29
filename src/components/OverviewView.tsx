@@ -9,9 +9,11 @@ interface OverviewViewProps {
 }
 
 export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewProps) {
-  const { marketSentiment, limitStats, indices, indexSentiments, sectors, forecast } = data;
+  const { marketSentiment, limitStats, indices, indexSentiments, sectors, forecast, decisionInsights } = data;
   const topSectors = sectors.slice(0, 6);
   const weakSectors = [...sectors].slice(-4).reverse();
+  const yesterdayReview = decisionInsights?.yesterdayReview ?? null;
+  const historyDaysSaved = decisionInsights?.historyDaysSaved ?? 0;
 
   return (
     <div className="space-y-6">
@@ -104,6 +106,86 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
           </div>
         </div>
       </section>
+
+      {/* Row 1.5: Yesterday Forecast Review Closed-Loop */}
+      {decisionInsights && (
+        <section className="bg-white border border-slate-200 rounded-lg px-5 py-4">
+          {yesterdayReview ? (
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="font-semibold text-slate-900">昨日复盘闭环</span>
+                  <span className="text-slate-400">·</span>
+                  <span className="text-slate-500 font-mono">对比 {yesterdayReview.prevTradeDate}</span>
+                  <span
+                    className={`px-2 py-0.5 font-medium rounded-sm border ${
+                      yesterdayReview.directionStatus === '方向命中'
+                        ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                        : yesterdayReview.directionStatus === '震荡符合'
+                          ? 'bg-slate-50 border-slate-200 text-slate-700'
+                          : 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                    }`}
+                  >
+                    {yesterdayReview.directionStatus}
+                  </span>
+                  <span className="px-2 py-0.5 font-medium rounded-sm border bg-slate-50 border-slate-200 text-slate-700">
+                    {yesterdayReview.rangeStatus}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-600 leading-relaxed">{yesterdayReview.summary}</p>
+              </div>
+              <div className="flex items-center gap-6 shrink-0 lg:border-l lg:border-slate-100 lg:pl-6">
+                <div>
+                  <div className="text-[11px] text-slate-500">复盘得分</div>
+                  <div className="text-lg font-mono font-semibold tabular-nums text-slate-900">
+                    {yesterdayReview.reviewScore}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">上证实涨跌</div>
+                  <div className={`text-lg font-mono font-semibold tabular-nums ${getPctColorClass(yesterdayReview.actualShPct)}`}>
+                    {yesterdayReview.actualShPct >= 0 ? '+' : ''}
+                    {yesterdayReview.actualShPct.toFixed(2)}%
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] text-slate-500">前5板块均涨跌</div>
+                  <div
+                    className={`text-lg font-mono font-semibold tabular-nums ${
+                      yesterdayReview.topSectorsAvgPct === null
+                        ? 'text-slate-400'
+                        : getPctColorClass(yesterdayReview.topSectorsAvgPct)
+                    }`}
+                  >
+                    {yesterdayReview.topSectorsAvgPct === null
+                      ? '—'
+                      : `${yesterdayReview.topSectorsAvgPct >= 0 ? '+' : ''}${yesterdayReview.topSectorsAvgPct.toFixed(2)}%`}
+                  </div>
+                </div>
+                <div className="hidden sm:block">
+                  <div className="text-[11px] text-slate-500">已归档交易日</div>
+                  <div className="text-lg font-mono font-semibold tabular-nums text-slate-700">
+                    {historyDaysSaved} 天
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2 text-slate-600">
+                <span className="font-semibold text-slate-900">昨日复盘闭环</span>
+                <span className="text-slate-400">·</span>
+                <span>
+                  {historyDaysSaved > 0
+                    ? `今日已归档第 ${historyDaysSaved} 条真实记录，下一交易日收盘后自动对比预测方向、支撑阻力与板块连续性。`
+                    : '当前为缓存快照或暂未积累实时归档，接入同花顺实时行情后每日收盘自动积累对比记录。'}
+                </span>
+              </div>
+              <span className="font-mono text-slate-400 shrink-0">已归档 {historyDaysSaved} 天</span>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Row 2: 8 Core A-Share Indices Matrix with Individual Sentiment Scores */}
       <section aria-labelledby="indices-heading">

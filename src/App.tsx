@@ -353,10 +353,16 @@ export default function App() {
                   concepts={market.concepts}
                   selectedSectorCode={selectedSectorCode}
                   onSelectSectorCode={setSelectedSectorCode}
+                  decisionInsights={market.decisionInsights}
                 />
               )}
               {activeTab === 'emotion' && <EmotionCapitalView data={market} />}
-              {activeTab === 'positions' && <TopBottomPositionView data={market.topBottom} />}
+              {activeTab === 'positions' && (
+                <TopBottomPositionView
+                  data={market.topBottom}
+                  decisionInsights={market.decisionInsights}
+                />
+              )}
               {activeTab === 'report' && (
                 <ReportForecastView
                   reports={reports}

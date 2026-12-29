@@ -24,6 +24,8 @@ import {
   summarizeLimitBreaks,
 } from '../src/lib/quantEngine';
 import { buildTopBottomPayload } from '../src/lib/topBottomEngine';
+import { buildDecisionInsightsBase } from '../src/lib/decisionEngine';
+import { attachHistoryInsights } from './historyStore';
 import { buildSeedMarketInput } from './seedSnapshot';
 
 const FUYAO_BASE = 'https://fuyao.aicubes.cn';
@@ -134,6 +136,14 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
   );
 
   const topBottom = buildTopBottomPayload(bundle.tradeDate, bundle.indices, marketSentiment);
+  const decisionInsights = buildDecisionInsightsBase({
+    indices: bundle.indices,
+    topBottom,
+    limitStats: bundle.limitStats,
+    ladder: bundle.ladder,
+    limitBreakPool: bundle.limitBreakPool,
+    limitBreakSummary,
+  });
 
   return {
     tradeDate: bundle.tradeDate,
@@ -158,6 +168,7 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     abnormalMonitors: bundle.abnormalMonitors,
     forecast,
     topBottom,
+    decisionInsights,
   };
 }
 
@@ -488,20 +499,22 @@ export async function getMarketOverview(forceRefresh = false): Promise<MarketOve
   if (apiKey) {
     try {
       const liveBundle = await fetchLiveFuyaoBundle(apiKey);
-      const payload = buildMarketOverview(liveBundle);
+      const payload = attachHistoryInsights(buildMarketOverview(liveBundle));
       cachedOverview = { payload, fetchedAt: Date.now() };
       return payload;
     } catch (err) {
-      const seed = buildMarketOverview({
-        ...buildSeedMarketInput(),
-        dataSourceNote: `扶摇实时接口请求失败（${err instanceof Error ? err.message : '网络异常'}），暂展示 2026-12-28 收盘缓存快照`,
-      });
+      const seed = attachHistoryInsights(
+        buildMarketOverview({
+          ...buildSeedMarketInput(),
+          dataSourceNote: `扶摇实时接口请求失败（${err instanceof Error ? err.message : '网络异常'}），暂展示 2026-12-28 收盘缓存快照`,
+        })
+      );
       cachedOverview = { payload: seed, fetchedAt: Date.now() };
       return seed;
     }
   }
 
-  const seed = buildMarketOverview(buildSeedMarketInput());
+  const seed = attachHistoryInsights(buildMarketOverview(buildSeedMarketInput()));
   cachedOverview = { payload: seed, fetchedAt: Date.now() };
   return seed;
 }

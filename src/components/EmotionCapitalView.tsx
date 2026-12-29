@@ -141,6 +141,120 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
         </div>
       </section>
 
+      {/* Section 2.2: Short-Term Money-Effect Hard Metrics */}
+      {data.decisionInsights?.moneyEffect && (() => {
+        const me = data.decisionInsights.moneyEffect;
+        const badgeClass =
+          me.score >= 65
+            ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+            : me.score >= 48
+              ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+              : 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]';
+        return (
+          <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-100">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">短线「赚钱效应」硬指标</h3>
+                <p className="text-xs text-slate-500 mt-0.5">{me.summary}</p>
+              </div>
+              <div className="flex items-center gap-2.5 shrink-0">
+                <span className="text-2xl font-mono font-bold tabular-nums text-slate-900">
+                  {me.score}
+                  <span className="text-xs font-normal text-slate-400 ml-0.5">分</span>
+                </span>
+                <span className={`px-2.5 py-1 text-xs font-semibold rounded-sm border whitespace-nowrap ${badgeClass}`}>
+                  {me.label}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                <div className="text-[11px] text-slate-500">平均晋级率</div>
+                <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                  {me.avgPromotionRatePct === null ? '—' : `${me.avgPromotionRatePct.toFixed(1)}%`}
+                </div>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                <div className="text-[11px] text-slate-500">跌停 / 涨停比</div>
+                <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                  {(me.downUpRatio * 100).toFixed(1)}%
+                </div>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                <div className="text-[11px] text-slate-500">深幅炸板(&ge;5%)</div>
+                <div className="text-lg font-mono font-semibold tabular-nums text-[#0E7C5A] mt-0.5">
+                  {me.deepBreakCount} 家
+                  <span className="text-xs font-normal text-slate-500 ml-1">({me.deepBreakPct.toFixed(0)}%)</span>
+                </div>
+              </div>
+              <div className="p-3 bg-slate-50 border border-slate-100 rounded-md">
+                <div className="text-[11px] text-slate-500">炸板率 / 大面家数</div>
+                <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                  {me.brokenRatePct.toFixed(1)}%
+                  <span className="text-xs font-normal text-slate-500 ml-1">/ {me.bigLossCount}家</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-1">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-800">各板位晋级率（同花顺统计）</div>
+                {me.boardPromotions.length === 0 ? (
+                  <div className="text-xs text-slate-400">暂无分板位晋级率数据</div>
+                ) : (
+                  <div className="space-y-2">
+                    {me.boardPromotions.map((bp) => {
+                      const pct = bp.promotionRatePct ?? 0;
+                      return (
+                        <div key={bp.boardLevel}>
+                          <div className="flex items-center justify-between text-xs mb-1">
+                            <span className="text-slate-700">
+                              {bp.boardLevel}
+                              <span className="text-slate-400 ml-1.5 font-mono">{bp.stockCount}家</span>
+                            </span>
+                            <span className="font-mono font-semibold tabular-nums text-slate-900">
+                              {bp.promotionRatePct === null ? '—' : `${pct.toFixed(1)}%`}
+                            </span>
+                          </div>
+                          <div className="h-1.5 bg-slate-100 rounded-xs overflow-hidden">
+                            <div
+                              className={pct >= 35 ? 'h-full bg-[#C81E1E]' : pct >= 20 ? 'h-full bg-[#D97706]' : 'h-full bg-[#0E7C5A]'}
+                              style={{ width: `${Math.max(4, Math.min(100, pct))}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-800">梯队日环比续板率（今日高板 ÷ 昨日低一板）</div>
+                {me.ladderContinuations.length === 0 ? (
+                  <div className="text-xs text-slate-400">暂无足够两日梯队样本</div>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {me.ladderContinuations.map((lc) => (
+                      <div key={lc.step} className="p-3 rounded-md border border-slate-100 bg-slate-50/70">
+                        <div className="text-xs font-semibold text-slate-800">{lc.step}</div>
+                        <div className="text-lg font-mono font-semibold tabular-nums text-slate-900 mt-1">
+                          {lc.ratePct === null ? '—' : `${lc.ratePct.toFixed(0)}%`}
+                        </div>
+                        <div className="text-[11px] font-mono text-slate-400 mt-0.5">
+                          {lc.currCount} / {lc.prevCount} 家
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Section 2.5: Limit-Break Risk Warning + Anomaly Catalyst Keywords */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
         <section className="lg:col-span-6 bg-white border border-slate-200 rounded-lg p-5 space-y-4">

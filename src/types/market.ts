@@ -342,6 +342,131 @@ export interface TopBottomPayload {
   indices: IndexTopBottomAnalysis[];
 }
 
+export interface SignalBacktestHorizon {
+  horizonDays: 3 | 5 | 10;
+  sampleCount: number;
+  winRatePct: number;
+  avgReturnPct: number;
+  maxDrawdownPct: number;
+}
+
+export interface SignalBacktestStat {
+  id:
+    | 'low_zone'
+    | 'high_zone'
+    | 'low_vol'
+    | 'high_vol'
+    | 'obv_bull_div'
+    | 'obv_bear_div'
+    | 'oversold_rsi'
+    | 'overbought_rsi';
+  label: string;
+  ruleText: string;
+  isActiveToday: boolean;
+  sampleCount: number; // T+5 sample count across lookback window
+  winRate5dPct: number;
+  avgReturn5dPct: number;
+  maxDrawdown5dPct: number;
+  horizons: SignalBacktestHorizon[];
+  reliabilityLabel: '样本充足' | '参考有限' | '样本较少';
+}
+
+export interface SignalBacktestSummary {
+  scopeLabel: string;
+  lookbackBars: number;
+  evaluatedPoints: number;
+  activeSignals: string[];
+  stats: SignalBacktestStat[];
+  note: string;
+}
+
+export interface StyleSpreadPair {
+  id: 'large_vs_small' | 'value_vs_growth' | 'star_vs_bluechip';
+  label: string;
+  leftName: string;
+  rightName: string;
+  spread5dPct: number;
+  spread20dPct: number;
+  winner5d: string;
+  winner20d: string;
+  series20d: { date: string; spreadPct: number }[];
+}
+
+export interface CrossIndexConsensus {
+  totalIndices: number;
+  lowZoneCount: number;
+  midZoneCount: number;
+  highZoneCount: number;
+  bullDivCount: number;
+  bearDivCount: number;
+  lowVolCount: number;
+  highVolCount: number;
+  consensusLabel: string;
+  consensusTone: 'low' | 'neutral' | 'high';
+  summary: string;
+}
+
+export interface MoneyEffectMetrics {
+  score: number; // 0..100
+  label: '赚钱效应强' | '结构性赚钱' | '分歧加剧' | '亏钱效应扩散';
+  summary: string;
+  avgPromotionRatePct: number | null;
+  boardPromotions: { boardLevel: string; stockCount: number; promotionRatePct: number | null }[];
+  ladderContinuations: { step: string; prevCount: number; currCount: number; ratePct: number | null }[];
+  downUpRatio: number;
+  deepBreakCount: number;
+  deepBreakPct: number;
+  bigLossCount: number;
+  brokenRatePct: number;
+  avgDrawdownPct: number;
+}
+
+export interface SectorContinuityItem {
+  name: string;
+  consecutiveDays: number;
+  prevRank: number | null;
+  rankDelta: number | null; // positive = moved up
+  tag: '持续主线' | '新晋升温' | '震荡延续' | '首次入榜';
+}
+
+export interface YesterdayReview {
+  prevTradeDate: string;
+  prevBias: string;
+  prevShClose: number;
+  currShClose: number;
+  actualShPct: number;
+  prevSupport: number;
+  prevResistance: number;
+  rangeStatus: '上沿上方' | '区间内震荡' | '下沿下方';
+  directionStatus: '方向命中' | '震荡符合' | '出现偏差';
+  reviewScore: number; // 0..100
+  topSectorsAvgPct: number | null;
+  summary: string;
+}
+
+export interface DailyHistorySnapshot {
+  tradeDate: string;
+  savedAt: string;
+  shClose: number;
+  shSupport: number;
+  shResistance: number;
+  overallBias: string;
+  sentimentScore: number;
+  sentimentLabel: string;
+  topSectors: { name: string; score: number; pctChange: number }[];
+}
+
+export interface DecisionInsightsPayload {
+  backtest: SignalBacktestSummary;
+  consensus: CrossIndexConsensus;
+  styleSpreads: StyleSpreadPair[];
+  moneyEffect: MoneyEffectMetrics;
+  historyDaysSaved: number;
+  sectorContinuity: SectorContinuityItem[];
+  droppedSectors: string[];
+  yesterdayReview: YesterdayReview | null;
+}
+
 export interface MarketOverviewPayload {
   tradeDate: string;
   updatedAt: string;
@@ -365,6 +490,7 @@ export interface MarketOverviewPayload {
   abnormalMonitors: { thscode: string; name: string; label: string }[];
   forecast: TomorrowForecast;
   topBottom: TopBottomPayload;
+  decisionInsights?: DecisionInsightsPayload;
 }
 
 export interface DeepAnalysisReport {

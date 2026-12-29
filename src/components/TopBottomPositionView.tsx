@@ -1,9 +1,17 @@
 import { useState } from 'react';
-import type { IndexTopBottomAnalysis, PricePositionZone, TopBottomPayload, TopBottomStage } from '../types/market';
+import type {
+  DecisionInsightsPayload,
+  IndexTopBottomAnalysis,
+  PricePositionZone,
+  StyleSpreadPair,
+  TopBottomPayload,
+  TopBottomStage,
+} from '../types/market';
 import { getPctColorClass } from './Charts';
 
 interface TopBottomPositionViewProps {
   data: TopBottomPayload;
+  decisionInsights?: DecisionInsightsPayload;
 }
 
 function getStageTone(stage: TopBottomStage): { text: string; bg: string; border: string } {
@@ -263,7 +271,38 @@ function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
   );
 }
 
-export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
+function SpreadSparkline({ pair }: { pair: StyleSpreadPair }) {
+  const pts = pair.series20d;
+  if (pts.length < 2) {
+    return <div className="h-12 flex items-center text-[11px] text-slate-400">样本不足</div>;
+  }
+  const W = 240;
+  const H = 48;
+  const padX = 4;
+  const padY = 6;
+  const vals = pts.map((p) => p.spreadPct);
+  const minV = Math.min(...vals, 0);
+  const maxV = Math.max(...vals, 0);
+  const span = Math.max(0.5, maxV - minV);
+  const xOf = (i: number) => padX + (i / (pts.length - 1)) * (W - padX * 2);
+  const yOf = (v: number) => padY + (1 - (v - minV) / span) * (H - padY * 2);
+  const zeroY = yOf(0);
+  const path = pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(p.spreadPct).toFixed(1)}`)
+    .join(' ');
+  const lastVal = pts[pts.length - 1].spreadPct;
+  const stroke = lastVal >= 0 ? '#C81E1E' : '#0E7C5A';
+
+  return (
+    <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-12 block" aria-label={`${pair.label} 近20日差值走势`}>
+      <line x1={padX} y1={zeroY} x2={W - padX} y2={zeroY} stroke="#CBD5E1" strokeDasharray="3 3" strokeWidth="1" />
+      <path d={path} fill="none" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx={xOf(pts.length - 1)} cy={yOf(lastVal)} r="2.8" fill={stroke} />
+    </svg>
+  );
+}
+
+export function TopBottomPositionView({ data, decisionInsights }: TopBottomPositionViewProps) {
   const [selectedCode, setSelectedCode] = useState(data.primaryIndexCode);
   const active = data.indices.find((i) => i.thscode === selectedCode) || data.indices[0];
   const overallTone = getStageTone(data.overallStage);
@@ -594,6 +633,249 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
           </table>
         </div>
       </section>
+
+      {/* Row 5: Cross-Index Consensus & Style Spread Scissors */}
+      {decisionInsights && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-stretch">
+          <section className="xl:col-span-5 bg-white border border-slate-200 rounded-lg p-5 flex flex-col justify-between space-y-4">
+            <div className="space-y-3">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-100">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">多指数共振度</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    统计 {decisionInsights.consensus.totalIndices} 大核心指数所处区间、OBV背离与量能共振
+                  </p>
+                </div>
+                <span
+                  className={`px-2 py-0.5 text-xs font-semibold rounded-sm border whitespace-nowrap ${
+                    decisionInsights.consensus.consensusTone === 'low'
+                      ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+                      : decisionInsights.consensus.consensusTone === 'high'
+                        ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {decisionInsights.consensus.consensusLabel}
+                </span>
+              </div>
+
+              {/* Stacked distribution bar */}
+              <div>
+                <div className="h-3 w-full rounded-xs overflow-hidden flex bg-slate-100">
+                  {decisionInsights.consensus.lowZoneCount > 0 && (
+                    <div
+                      className="bg-[#0E7C5A] h-full"
+                      style={{
+                        width: `${(decisionInsights.consensus.lowZoneCount / Math.max(1, decisionInsights.consensus.totalIndices)) * 100}%`,
+                      }}
+                      title={`低位区 ${decisionInsights.consensus.lowZoneCount} 只`}
+                    />
+                  )}
+                  {decisionInsights.consensus.midZoneCount > 0 && (
+                    <div
+                      className="bg-[#94A3B8] h-full"
+                      style={{
+                        width: `${(decisionInsights.consensus.midZoneCount / Math.max(1, decisionInsights.consensus.totalIndices)) * 100}%`,
+                      }}
+                      title={`中枢区 ${decisionInsights.consensus.midZoneCount} 只`}
+                    />
+                  )}
+                  {decisionInsights.consensus.highZoneCount > 0 && (
+                    <div
+                      className="bg-[#C81E1E] h-full"
+                      style={{
+                        width: `${(decisionInsights.consensus.highZoneCount / Math.max(1, decisionInsights.consensus.totalIndices)) * 100}%`,
+                      }}
+                      title={`高位区 ${decisionInsights.consensus.highZoneCount} 只`}
+                    />
+                  )}
+                </div>
+                <div className="mt-2 flex items-center justify-between text-xs font-mono tabular-nums">
+                  <span className="text-[#0E7C5A]">低位区 {decisionInsights.consensus.lowZoneCount}</span>
+                  <span className="text-slate-600">中枢区 {decisionInsights.consensus.midZoneCount}</span>
+                  <span className="text-[#C81E1E]">高位区 {decisionInsights.consensus.highZoneCount}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                <div className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">OBV底背离</div>
+                  <div className="text-base font-mono font-semibold text-[#0E7C5A] mt-0.5">
+                    {decisionInsights.consensus.bullDivCount} 只
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">OBV顶背离</div>
+                  <div className="text-base font-mono font-semibold text-[#C81E1E] mt-0.5">
+                    {decisionInsights.consensus.bearDivCount} 只
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">地量缩量</div>
+                  <div className="text-base font-mono font-semibold text-slate-800 mt-0.5">
+                    {decisionInsights.consensus.lowVolCount} 只
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">放量活跃</div>
+                  <div className="text-base font-mono font-semibold text-slate-800 mt-0.5">
+                    {decisionInsights.consensus.highVolCount} 只
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed pt-3 border-t border-slate-100">
+              {decisionInsights.consensus.summary}
+            </p>
+          </section>
+
+          <section className="xl:col-span-7 bg-white border border-slate-200 rounded-lg p-5 space-y-4">
+            <div className="pb-3 border-b border-slate-100">
+              <h3 className="text-sm font-semibold text-slate-900">大小盘与风格剪刀差</h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                基于真实收盘日线计算的 5 日与 20 日相对收益差（正值表示左侧占优，负值表示右侧占优）
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+              {decisionInsights.styleSpreads.map((pair) => (
+                <div key={pair.id} className="p-3.5 rounded-md border border-slate-200 bg-slate-50/40 space-y-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">{pair.label}</div>
+                    <div className="text-[10.5px] text-slate-400">
+                      {pair.leftName} - {pair.rightName}
+                    </div>
+                  </div>
+                  <SpreadSparkline pair={pair} />
+                  <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100 text-[11px]">
+                    <div>
+                      <div className="text-slate-400">5日差值</div>
+                      <div className={`font-mono font-semibold tabular-nums ${getPctColorClass(pair.spread5dPct)}`}>
+                        {pair.spread5dPct >= 0 ? '+' : ''}
+                        {pair.spread5dPct.toFixed(2)}%
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate">{pair.winner5d}</div>
+                    </div>
+                    <div>
+                      <div className="text-slate-400">20日差值</div>
+                      <div className={`font-mono font-semibold tabular-nums ${getPctColorClass(pair.spread20dPct)}`}>
+                        {pair.spread20dPct >= 0 ? '+' : ''}
+                        {pair.spread20dPct.toFixed(2)}%
+                      </div>
+                      <div className="text-[10px] text-slate-500 truncate">{pair.winner20d}</div>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* Row 6: Walk-Forward Historical Signal Backtest */}
+      {decisionInsights && (
+        <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                历史信号回测与胜率统计（无前视偏差）
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {decisionInsights.backtest.scopeLabel} · 共扫描{' '}
+                <span className="font-mono">{decisionInsights.backtest.evaluatedPoints}</span> 个历史交易日样本 · 当前命中：
+                {decisionInsights.backtest.activeSignals.length > 0
+                  ? decisionInsights.backtest.activeSignals.join('、')
+                  : '今日无极端信号触发'}
+              </p>
+            </div>
+            <span className="text-xs text-slate-400">仅供参考，历史统计不代表未来表现</span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                <tr>
+                  <th className="py-2.5 pl-5 pr-2 text-left font-medium whitespace-nowrap">信号类型</th>
+                  <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">判定规则</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">T+5样本</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">T+3胜率/均益</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">T+5胜率/均益</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">T+10胜率/均益</th>
+                  <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">T+5最大回撤</th>
+                  <th className="py-2.5 pl-2 pr-5 text-left font-medium whitespace-nowrap">可信度</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {decisionInsights.backtest.stats.map((st) => {
+                  const h3 = st.horizons.find((h) => h.horizonDays === 3);
+                  const h5 = st.horizons.find((h) => h.horizonDays === 5);
+                  const h10 = st.horizons.find((h) => h.horizonDays === 10);
+                  const formatH = (h?: { sampleCount: number; winRatePct: number; avgReturnPct: number }) =>
+                    !h || h.sampleCount === 0
+                      ? '—'
+                      : `${h.winRatePct.toFixed(0)}% / ${h.avgReturnPct >= 0 ? '+' : ''}${h.avgReturnPct.toFixed(2)}%`;
+                  return (
+                    <tr
+                      key={st.id}
+                      className={st.isActiveToday ? 'bg-[#FFFBEB]/65 hover:bg-[#FFFBEB]' : 'hover:bg-slate-50'}
+                    >
+                      <td className="py-3 pl-5 pr-2 whitespace-nowrap">
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium text-slate-900">{st.label}</span>
+                          {st.isActiveToday && (
+                            <span className="text-[10px] font-semibold bg-[#0F172A] text-white px-1.5 py-0.5 rounded-xs">
+                              今日触发
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-2 text-xs text-slate-500 whitespace-nowrap">{st.ruleText}</td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                        {st.sampleCount}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                        {formatH(h3)}
+                      </td>
+                      <td
+                        className={`py-3 px-2 text-right font-mono tabular-nums text-xs font-semibold whitespace-nowrap ${
+                          !h5 || h5.sampleCount === 0
+                            ? 'text-slate-400'
+                            : h5.avgReturnPct >= 0
+                              ? 'text-[#C81E1E]'
+                              : 'text-[#0E7C5A]'
+                        }`}
+                      >
+                        {formatH(h5)}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
+                        {formatH(h10)}
+                      </td>
+                      <td className="py-3 px-2 text-right font-mono tabular-nums text-xs text-[#0E7C5A] whitespace-nowrap">
+                        {st.sampleCount === 0 ? '—' : `${st.maxDrawdown5dPct.toFixed(2)}%`}
+                      </td>
+                      <td className="py-3 pl-2 pr-5 text-xs whitespace-nowrap">
+                        <span
+                          className={
+                            st.reliabilityLabel === '样本充足'
+                              ? 'text-[#0E7C5A] font-medium'
+                              : st.reliabilityLabel === '参考有限'
+                                ? 'text-[#B45309]'
+                                : 'text-slate-400'
+                          }
+                        >
+                          {st.reliabilityLabel}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+          <div className="px-5 py-2.5 bg-slate-50/70 border-t border-slate-100 text-[11px] text-slate-500">
+            {decisionInsights.backtest.note}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

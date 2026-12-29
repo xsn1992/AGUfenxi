@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
-import type { ConceptScore, SectorCategory, SectorScore } from '../types/market';
+import type { ConceptScore, DecisionInsightsPayload, SectorCategory, SectorScore } from '../types/market';
 import { FactorBreakdownBars, getPctColorClass } from './Charts';
 
 interface SectorsViewProps {
@@ -8,6 +8,7 @@ interface SectorsViewProps {
   concepts: ConceptScore[];
   selectedSectorCode: string | null;
   onSelectSectorCode: (code: string) => void;
+  decisionInsights?: DecisionInsightsPayload;
 }
 
 type FilterKey = 'all' | SectorCategory;
@@ -26,10 +27,19 @@ export function SectorsView({
   concepts,
   selectedSectorCode,
   onSelectSectorCode,
+  decisionInsights,
 }: SectorsViewProps) {
   const [filter, setFilter] = useState<FilterKey>('all');
   const [query, setQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('score');
+
+  const continuityMap = useMemo(() => {
+    const map = new Map<string, NonNullable<DecisionInsightsPayload['sectorContinuity']>[number]>();
+    for (const item of decisionInsights?.sectorContinuity ?? []) {
+      map.set(item.name, item);
+    }
+    return map;
+  }, [decisionInsights]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -93,10 +103,23 @@ export function SectorsView({
       {/* Main Split: Ranked Table + Scoring Explanation Panel */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
         <div className="xl:col-span-7 bg-white border border-slate-200 rounded-lg overflow-hidden">
-          <div className="px-5 py-3 border-b border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <div className="px-5 py-3 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
             <span>共筛选出 {filtered.length} 个同花顺行业板块</span>
-            <span>点击行查看评分依据与关注个股</span>
+            <div className="flex items-center gap-3">
+              {decisionInsights && (
+                <span className="text-slate-400">
+                  连续性档案：{decisionInsights.historyDaysSaved} 天
+                </span>
+              )}
+              <span>点击行查看评分依据与关注个股</span>
+            </div>
           </div>
+          {decisionInsights?.droppedSectors && decisionInsights.droppedSectors.length > 0 && (
+            <div className="px-5 py-2 bg-[#FEF2F2]/60 border-b border-slate-100 text-[11px] text-slate-600 flex flex-wrap items-center gap-1.5">
+              <span className="font-medium text-[#991B1B]">昨日强势今掉队观察：</span>
+              <span>{decisionInsights.droppedSectors.join('、')}</span>
+            </div>
+          )}
           {filtered.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
               未找到匹配的板块，请调整筛选条件或清空搜索词。
@@ -126,7 +149,31 @@ export function SectorsView({
                         }`}
                       >
                         <td className="py-3 pl-5 pr-2">
-                          <div className="font-medium text-slate-900">{sec.name}</div>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-medium text-slate-900">{sec.name}</span>
+                            {(() => {
+                              const ct = continuityMap.get(sec.name);
+                              if (!ct) return null;
+                              const badgeStyle =
+                                ct.tag === '持续主线'
+                                  ? 'bg-[#FEF2F2] text-[#C81E1E] border-[#FECACA]'
+                                  : ct.tag === '新晋升温'
+                                    ? 'bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]'
+                                    : 'bg-slate-50 text-slate-500 border-slate-200';
+                              return (
+                                <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-xs border whitespace-nowrap ${badgeStyle}`}>
+                                  {ct.tag === '持续主线'
+                                    ? `连${ct.consecutiveDays}天`
+                                    : ct.tag}
+                                  {ct.rankDelta !== null && ct.rankDelta !== 0
+                                    ? ct.rankDelta > 0
+                                      ? ` ↑${ct.rankDelta}`
+                                      : ` ↓${Math.abs(ct.rankDelta)}`
+                                    : ''}
+                                </span>
+                              );
+                            })()}
+                          </div>
                           <div className="text-[11px] font-mono text-slate-400">{sec.thscode}</div>
                         </td>
                         <td className={`py-3 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(sec.pctChange)}`}>

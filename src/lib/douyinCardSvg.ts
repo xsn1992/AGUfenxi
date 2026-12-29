@@ -429,8 +429,8 @@ export function buildDouyinSentimentSvg(payload: MarketOverviewPayload): string 
     })
     .join('\n');
 
-  // 8-day ladder chart
-  const recent = ladder.slice(-8);
+  // 8-day ladder chart (always ascending, latest 8 trading days)
+  const recent = [...ladder].sort((a, b) => a.date.localeCompare(b.date)).slice(-8);
   const maxTotal = Math.max(
     1,
     ...recent.map((d) => d.twoBoard + d.threeBoard + d.fourBoard + d.fiveBoard + d.sixBoard + d.sevenOver)
@@ -505,7 +505,7 @@ export function buildDouyinSentimentSvg(payload: MarketOverviewPayload): string 
   <rect x="44" y="152" width="992" height="456" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
   <text x="72" y="196" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">五维情绪温度拆解</text>
   <text x="1008" y="196" text-anchor="end" font-family="${FONT_SANS}" font-size="14.5" fill="#64748B">0-24 冰点 · 25-41 偏冷 · 42-61 震荡 · 62-77 偏暖 · 78+ 过热</text>
-  <text x="72" y="226" font-family="${FONT_SANS}" font-size="14.5" fill="${sColor}">今日结论：${escapeXml(trunc(sanitizeDouyinText(`综合温度 ${marketSentiment.score} 分（${marketSentiment.label}），涨停${limitStats.limitUpCount}/跌停${limitStats.limitDownCount}，最高${marketSentiment.maxBoardHeight}板。`), 48))}</text>
+  <text x="72" y="226" font-family="${FONT_SANS}" font-size="14.5" fill="${sColor}">今日结论：${escapeXml(trunc(sanitizeDouyinText(`综合温度 ${marketSentiment.score} 分（${marketSentiment.label}），涨停${limitStats.limitUpCount}/跌停${limitStats.limitDownCount}，最高${marketSentiment.maxBoardHeight}板${payload.decisionInsights?.moneyEffect ? `，短线活性${payload.decisionInsights.moneyEffect.score}分${payload.decisionInsights.moneyEffect.avgPromotionRatePct !== null ? `，均晋级${payload.decisionInsights.moneyEffect.avgPromotionRatePct.toFixed(0)}%` : ''}` : ''}。`), 56))}</text>
   ${compRows}
 
   <!-- Middle Card: 8-Day Limit-Up Ladder -->
@@ -971,7 +971,16 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
   <!-- Bottom Card: 8-Index Comparison Table -->
   <rect x="44" y="928" width="992" height="436" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
   <text x="72" y="962" font-family="${FONT_SANS}" font-size="19" font-weight="700" fill="#0F172A">八大核心指数位置分与量价总览</text>
-  <text x="1008" y="962" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" fill="#64748B">分数越低越靠近阶段低位，越高越靠近阶段高位</text>
+  <text x="1008" y="962" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml((() => {
+    const di = payload.decisionInsights;
+    if (!di) return '分数越低越靠近阶段低位，越高越靠近阶段高位';
+    const c = di.consensus;
+    const sp = di.styleSpreads[0];
+    const spPart = sp ? `5日${sp.winner5d}` : '';
+    const activeBt = di.backtest.stats.find((s) => s.isActiveToday && s.sampleCount > 0);
+    const btPart = activeBt ? `历史T+5收涨${activeBt.winRate5dPct.toFixed(0)}%` : '无极端信号';
+    return sanitizeDouyinText([`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, spPart, btPart].filter(Boolean).join(' · '));
+  })())}</text>
   <line x1="64" y1="974" x2="1016" y2="974" stroke="#E2E8F0" stroke-width="1"/>
   <text x="76" y="990" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">指数</text>
   <text x="208" y="990" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">点位</text>

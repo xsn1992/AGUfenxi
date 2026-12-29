@@ -380,7 +380,7 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <!-- Card Top Left: 5-Factor Breakdown -->
   <rect x="44" y="108" width="532" height="356" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="72" y="142" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">市场综合情绪五维拆解</text>
-  <text x="72" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">当前综合得分 ${marketSentiment.score} 分（${escapeXml(marketSentiment.label)}）</text>
+  <text x="72" y="162" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">当前综合得分 ${marketSentiment.score} 分（${escapeXml(marketSentiment.label)}）${payload.decisionInsights?.moneyEffect ? ` · 赚钱效应 ${payload.decisionInsights.moneyEffect.score}分(${escapeXml(payload.decisionInsights.moneyEffect.label)})${payload.decisionInsights.moneyEffect.avgPromotionRatePct !== null ? ` · 均晋级率 ${payload.decisionInsights.moneyEffect.avgPromotionRatePct.toFixed(1)}%` : ''}` : ''}</text>
   <line x1="72" y1="172" x2="532" y2="172" stroke="#F1F5F9" stroke-width="1"/>
   ${factorBars}
 
@@ -977,6 +977,22 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   const sigTexts = primary
     ? `60日分位 ${primary.technicals.pricePercentile.toFixed(0)}%  ·  RSI ${primary.technicals.rsi14.toFixed(1)}  ·  布林%B ${(primary.technicals.bollPercentB * 100).toFixed(0)}%  ·  量比 ${primary.technicals.volRatioToday.toFixed(2)}  ·  ${primary.technicals.obvDivergenceLabel}  ·  20日成本 ${primary.technicals.vwap20}`
     : '';
+  const insightsSummaryLine = (() => {
+    const di = payload.decisionInsights;
+    if (!di) return '顶底分越低越接近底部吸纳区，越高越接近顶部减仓区';
+    const c = di.consensus;
+    const sp = di.styleSpreads[0];
+    const spText = sp
+      ? `5日${sp.winner5d}(${sp.spread5dPct >= 0 ? '+' : ''}${sp.spread5dPct.toFixed(1)}%)`
+      : '';
+    const activeBt = di.backtest.stats.find((s) => s.isActiveToday && s.sampleCount > 0);
+    const btText = activeBt
+      ? `活跃[${activeBt.label}] T+5胜率${activeBt.winRate5dPct.toFixed(0)}%(n=${activeBt.sampleCount})`
+      : '今日无极端信号触发';
+    return [`共振 低${c.lowZoneCount}/中${c.midZoneCount}/高${c.highZoneCount}`, spText, btText]
+      .filter(Boolean)
+      .join(' · ');
+  })();
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
@@ -1010,7 +1026,7 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <!-- Bottom Card: 8 Core Indices Top/Bottom Matrix -->
   <rect x="44" y="518" width="1112" height="314" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
   <text x="68" y="547" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">八大核心指数顶底位置与量价总览</text>
-  <text x="1132" y="547" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="#64748B">顶底分越低越接近底部吸纳区，越高越接近顶部减仓区</text>
+  <text x="1132" y="547" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="#475569">${escapeXml(insightsSummaryLine)}</text>
   <line x1="68" y1="556" x2="1132" y2="556" stroke="#E2E8F0" stroke-width="1"/>
   <text x="72" y="570" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">指数</text>
   <text x="316" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">现价</text>
