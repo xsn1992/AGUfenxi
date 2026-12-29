@@ -12,6 +12,28 @@ export function escapeXml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/**
+ * Mask the last two characters of an individual stock name for compliance in group pushes.
+ * e.g. "声迅股份" -> "声迅**", "奇安信-U" -> "奇安信**", "凯瑞德" -> "凯**", "万科" -> "万*"
+ */
+export function maskStockName(name: string): string {
+  const clean = String(name ?? '').trim();
+  if (!clean) return '—';
+  const chars = Array.from(clean);
+  if (chars.length <= 1) return '*';
+  if (chars.length === 2) return `${chars[0]}*`;
+  return `${chars.slice(0, -2).join('')}**`;
+}
+
+function maskHighBoardLabel(raw: string): string {
+  const trimmed = String(raw ?? '').trim();
+  const match = trimmed.match(/^(.+?)(\(\d+\))$/);
+  if (match) {
+    return `${maskStockName(match[1])}${match[2]}`;
+  }
+  return maskStockName(trimmed);
+}
+
 function sentimentColor(level: SentimentLevel): string {
   switch (level) {
     case 'ice_extreme':
@@ -190,7 +212,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
 
   <text x="530" y="240" font-family="${FONT_SANS}" font-size="12" fill="#64748B">连板最高高度</text>
   <text x="530" y="272" font-family="${FONT_MONO}" font-size="28" font-weight="700" fill="#0F172A">${marketSentiment.maxBoardHeight} 板</text>
-  <text x="530" y="290" font-family="${FONT_SANS}" font-size="11" fill="#64748B">${escapeXml(payload.ladder[0]?.highBoardNames.slice(0, 2).join('、') || '首板主导')}</text>
+  <text x="530" y="290" font-family="${FONT_SANS}" font-size="11" fill="#64748B">${escapeXml(payload.ladder[0]?.highBoardNames.slice(0, 2).map(maskHighBoardLabel).join('、') || '首板主导')}</text>
 
   <!-- Divider 2 -->
   <line x1="744" y1="136" x2="744" y2="278" stroke="#F1F5F9" stroke-width="1.5"/>
@@ -374,7 +396,7 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <text x="952" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">3板</text>
   <rect x="996" y="438" width="10" height="10" fill="#991B1B"/>
   <text x="1012" y="447" font-family="${FONT_SANS}" font-size="11" fill="#475569">4板及以上</text>
-  <text x="636" y="447" font-family="${FONT_SANS}" font-size="11" fill="#64748B">今日高标：${escapeXml(ladder[0]?.highBoardNames.slice(0, 2).join('、') || '首板主导')}</text>
+  <text x="636" y="447" font-family="${FONT_SANS}" font-size="11" fill="#64748B">今日高标：${escapeXml(ladder[0]?.highBoardNames.slice(0, 2).map(maskHighBoardLabel).join('、') || '首板主导')}</text>
 
   <!-- Card Bottom Left: 8-Index Sentiment Horizontal Bars -->
   <rect x="44" y="488" width="532" height="258" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -446,7 +468,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
         .join('');
 
       const focusText = s.focusStocks.length > 0
-        ? s.focusStocks.slice(0, 2).map((fs) => fs.name).join('、')
+        ? s.focusStocks.slice(0, 2).map((fs) => maskStockName(fs.name)).join('、')
         : '—';
 
       const rankBg = i < 3 ? '#C81E1E' : '#334155';
@@ -461,13 +483,13 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
           <rect x="218" y="${y + 9}" width="64" height="22" rx="4" fill="${badge.bg}" stroke="${badge.border}" stroke-width="1"/>
           <text x="250" y="${y + 24}" text-anchor="middle" font-family="${FONT_SANS}" font-size="11" font-weight="600" fill="${badge.text}">${escapeXml(s.categoryLabel)}</text>
           <text x="352" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="${pColor}">${sign}${s.pctChange.toFixed(2)}%</text>
-          <text x="434" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#475569">${s.turnoverYi.toFixed(0)}亿</text>
+          <text x="434" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#334155">${s.turnoverYi.toFixed(0)}亿</text>
           <rect x="456" y="${y + 8}" width="${barMaxW}" height="12" rx="2" fill="#E2E8F0"/>
           ${barRects}
-          <text x="456" y="${y + 34}" font-family="${FONT_MONO}" font-size="10" fill="#64748B">动${Math.round(f.momentum)}  承${Math.round(f.support)}  流${Math.round(f.liquidity)}  催${Math.round(f.catalyst)}  资${Math.round(f.capital)}</text>
+          <text x="456" y="${y + 35}" font-family="${FONT_MONO}" font-size="10.5" fill="#475569">动${Math.round(f.momentum)}  承${Math.round(f.support)}  流${Math.round(f.liquidity)}  催${Math.round(f.catalyst)}  资${Math.round(f.capital)}</text>
           <text x="842" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="600" fill="#334155">${s.limitUpMatches}家</text>
           <text x="920" y="${y + 26}" text-anchor="end" font-family="${FONT_MONO}" font-size="16" font-weight="700" fill="${scoreColor}">${s.score}分</text>
-          <text x="944" y="${y + 25}" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml(focusText)}</text>
+          <text x="944" y="${y + 25}" font-family="${FONT_SANS}" font-size="12.5" font-weight="500" fill="#334155">${escapeXml(focusText)}</text>
         </g>
       `;
     })

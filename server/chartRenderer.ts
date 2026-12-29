@@ -92,7 +92,7 @@ export async function renderChartPng(
   ];
 
   const resvg = new Resvg(svg, {
-    fitTo: { mode: 'width', value: 1200 },
+    fitTo: { mode: 'width', value: 2400 },
     font: {
       fontFiles,
       loadSystemFonts: !cjkFont,

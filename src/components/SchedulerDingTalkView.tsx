@@ -217,7 +217,7 @@ export function SchedulerDingTalkView({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">随推送附带的收评图片预览</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端实时渲染三张 1200px 高清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分），通过 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。
+              服务端实时渲染三张 2400px 超清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分），个股名称后两位自动脱敏打码，经 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。
             </p>
           </div>
           <button
