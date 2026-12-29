@@ -273,14 +273,23 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
       if (hTwo > 0) {
         yCursor -= hTwo;
         rects += `<rect x="${colX}" y="${yCursor}" width="${barW}" height="${hTwo}" fill="#F87171"/>`;
+        if (hTwo >= 18) {
+          rects += `<text x="${colX + barW / 2}" y="${yCursor + hTwo / 2 + 4}" text-anchor="middle" font-family="${FONT_MONO}" font-size="10" font-weight="600" fill="#FFFFFF">${d.twoBoard}</text>`;
+        }
       }
       if (hThree > 0) {
         yCursor -= hThree;
         rects += `<rect x="${colX}" y="${yCursor}" width="${barW}" height="${hThree}" fill="#DC2626"/>`;
+        if (hThree >= 18) {
+          rects += `<text x="${colX + barW / 2}" y="${yCursor + hThree / 2 + 4}" text-anchor="middle" font-family="${FONT_MONO}" font-size="10" font-weight="600" fill="#FFFFFF">${d.threeBoard}</text>`;
+        }
       }
       if (hHigh > 0) {
         yCursor -= hHigh;
         rects += `<rect x="${colX}" y="${yCursor}" width="${barW}" height="${hHigh}" fill="#991B1B"/>`;
+        if (hHigh >= 18) {
+          rects += `<text x="${colX + barW / 2}" y="${yCursor + hHigh / 2 + 4}" text-anchor="middle" font-family="${FONT_MONO}" font-size="10" font-weight="600" fill="#FFFFFF">${high}</text>`;
+        }
       }
 
       return `
@@ -379,6 +388,155 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
 
   <!-- Footer -->
   <text x="44" y="776" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">A股收盘量化复盘引擎 · 量化数据自动生成，仅供参考，不构成任何投资建议</text>
-  <text x="1156" y="776" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 02 / SENTIMENT</text>
+  <text x="1156" y="776" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 02 / SENTIMENT &amp; LADDER</text>
+</svg>`;
+}
+
+function categoryBadgeStyle(category: string): { bg: string; border: string; text: string } {
+  switch (category) {
+    case 'strong_main':
+      return { bg: '#FEF2F2', border: '#FECACA', text: '#C81E1E' };
+    case 'active_rotation':
+      return { bg: '#FFFBEB', border: '#FDE68A', text: '#B45309' };
+    case 'defensive_dip':
+      return { bg: '#EFF6FF', border: '#BFDBFE', text: '#1D4ED8' };
+    default:
+      return { bg: '#F0FDF4', border: '#BBF7D0', text: '#0E7C5A' };
+  }
+}
+
+/**
+ * Card 3: 行业板块五维量化评分图 (1200 x 880)
+ * Top 10 sectors with 5-factor stacked bars (动量25/承接20/流动性20/催化20/资金15) + bottom 4 risk-avoidance strip
+ */
+export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, sectors } = payload;
+  const top10 = sectors.slice(0, 10);
+  const weak4 = sectors.slice(-4).reverse();
+
+  const barMaxW = 320; // 100 max pts => 3.2px / pt
+  const pxPerPt = barMaxW / 100;
+
+  const rows = top10
+    .map((s, i) => {
+      const y = 186 + i * 50;
+      const zebra = i % 2 === 1 ? `<rect x="56" y="${y - 4}" width="1088" height="48" rx="4" fill="#F8FAFC"/>` : '';
+      const badge = categoryBadgeStyle(s.category);
+      const sign = s.pctChange >= 0 ? '+' : '';
+      const pColor = pctColor(s.pctChange);
+      const scoreColor = s.score >= 60 ? '#C81E1E' : s.score >= 40 ? '#D97706' : '#0E7C5A';
+
+      const f = s.factors;
+      const segs = [
+        { v: Math.max(0, f.momentum), c: '#DC2626' },
+        { v: Math.max(0, f.support), c: '#EA580C' },
+        { v: Math.max(0, f.liquidity), c: '#2563EB' },
+        { v: Math.max(0, f.catalyst), c: '#7C3AED' },
+        { v: Math.max(0, f.capital), c: '#0E7C5A' },
+      ];
+      let bx = 456;
+      const barRects = segs
+        .map((seg) => {
+          const w = Number((seg.v * pxPerPt).toFixed(1));
+          if (w <= 0) return '';
+          const rect = `<rect x="${bx.toFixed(1)}" y="${y + 8}" width="${w}" height="12" fill="${seg.c}"/>`;
+          bx += w;
+          return rect;
+        })
+        .join('');
+
+      const focusText = s.focusStocks.length > 0
+        ? s.focusStocks.slice(0, 2).map((fs) => fs.name).join('、')
+        : '—';
+
+      const rankBg = i < 3 ? '#C81E1E' : '#334155';
+      const displayName = s.name.length > 6 ? `${s.name.slice(0, 6)}…` : s.name;
+
+      return `
+        <g>
+          ${zebra}
+          <rect x="68" y="${y + 9}" width="22" height="22" rx="4" fill="${rankBg}"/>
+          <text x="79" y="${y + 24}" text-anchor="middle" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="#FFFFFF">${i + 1}</text>
+          <text x="100" y="${y + 25}" font-family="${FONT_SANS}" font-size="13.5" font-weight="600" fill="#0F172A">${escapeXml(displayName)}</text>
+          <rect x="218" y="${y + 9}" width="64" height="22" rx="4" fill="${badge.bg}" stroke="${badge.border}" stroke-width="1"/>
+          <text x="250" y="${y + 24}" text-anchor="middle" font-family="${FONT_SANS}" font-size="11" font-weight="600" fill="${badge.text}">${escapeXml(s.categoryLabel)}</text>
+          <text x="352" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="${pColor}">${sign}${s.pctChange.toFixed(2)}%</text>
+          <text x="434" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#475569">${s.turnoverYi.toFixed(0)}亿</text>
+          <rect x="456" y="${y + 8}" width="${barMaxW}" height="12" rx="2" fill="#E2E8F0"/>
+          ${barRects}
+          <text x="456" y="${y + 34}" font-family="${FONT_MONO}" font-size="10" fill="#64748B">动${Math.round(f.momentum)}  承${Math.round(f.support)}  流${Math.round(f.liquidity)}  催${Math.round(f.catalyst)}  资${Math.round(f.capital)}</text>
+          <text x="842" y="${y + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="600" fill="#334155">${s.limitUpMatches}家</text>
+          <text x="920" y="${y + 26}" text-anchor="end" font-family="${FONT_MONO}" font-size="16" font-weight="700" fill="${scoreColor}">${s.score}分</text>
+          <text x="944" y="${y + 25}" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml(focusText)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  const weakChips = weak4
+    .map((s, i) => {
+      const wx = 192 + i * 240;
+      const displayName = s.name.length > 6 ? `${s.name.slice(0, 6)}…` : s.name;
+      return `
+        <g>
+          <rect x="${wx}" y="758" width="226" height="48" rx="6" fill="#F0FDF4" stroke="#BBF7D0" stroke-width="1"/>
+          <text x="${wx + 12}" y="779" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#0F172A">${escapeXml(displayName)}</text>
+          <text x="${wx + 214}" y="779" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" font-weight="700" fill="#0E7C5A">${s.score}分</text>
+          <text x="${wx + 12}" y="796" font-family="${FONT_MONO}" font-size="11" fill="#166534">${s.pctChange.toFixed(2)}% · 额${s.turnoverYi.toFixed(0)}亿 · ${escapeXml(s.categoryLabel)}</text>
+        </g>
+      `;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
+  <rect width="1200" height="880" fill="#F5F6F8"/>
+
+  <!-- Top Header Band -->
+  <rect width="1200" height="84" fill="#0F172A"/>
+  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">行业板块五维量化评分 · 收评</text>
+  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">五维权重：动量 25 分 · 承接 20 分 · 流动性 20 分 · 涨停催化 20 分 · 资金龙虎 15 分（满分 100）</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
+  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">共评估 ${sectors.length} 个行业板块</text>
+
+  <!-- Main Card: Top 10 Ranked Sectors -->
+  <rect x="44" y="104" width="1112" height="614" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="136" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">行业板块综合评分 TOP 10（含五维因子拆解）</text>
+
+  <!-- 5-Factor Legend -->
+  <rect x="756" y="125" width="10" height="10" rx="2" fill="#DC2626"/>
+  <text x="771" y="134" font-family="${FONT_SANS}" font-size="11" fill="#475569">动量25</text>
+  <rect x="826" y="125" width="10" height="10" rx="2" fill="#EA580C"/>
+  <text x="841" y="134" font-family="${FONT_SANS}" font-size="11" fill="#475569">承接20</text>
+  <rect x="896" y="125" width="10" height="10" rx="2" fill="#2563EB"/>
+  <text x="911" y="134" font-family="${FONT_SANS}" font-size="11" fill="#475569">流动20</text>
+  <rect x="966" y="125" width="10" height="10" rx="2" fill="#7C3AED"/>
+  <text x="981" y="134" font-family="${FONT_SANS}" font-size="11" fill="#475569">催化20</text>
+  <rect x="1036" y="125" width="10" height="10" rx="2" fill="#0E7C5A"/>
+  <text x="1051" y="134" font-family="${FONT_SANS}" font-size="11" fill="#475569">资金15</text>
+
+  <!-- Column Headers -->
+  <line x1="68" y1="150" x2="1132" y2="150" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">排名 / 板块名称</text>
+  <text x="250" y="170" text-anchor="middle" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">状态定位</text>
+  <text x="352" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨跌幅</text>
+  <text x="434" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">成交额</text>
+  <text x="456" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">五维量化评分构成（满分 100）</text>
+  <text x="842" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨停</text>
+  <text x="920" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">总分</text>
+  <text x="944" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">关注个股锚点</text>
+  <line x1="68" y1="178" x2="1132" y2="178" stroke="#E2E8F0" stroke-width="1"/>
+
+  ${rows}
+
+  <!-- Bottom Strip: Risk Avoidance Sectors -->
+  <rect x="44" y="738" width="1112" height="88" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="778" font-family="${FONT_SANS}" font-size="13.5" font-weight="700" fill="#0E7C5A">弱势回避板块</text>
+  <text x="68" y="797" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">综合评分靠后 TOP 4</text>
+  ${weakChips}
+
+  <!-- Footer -->
+  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">A股收盘量化复盘引擎 · 量化数据自动生成，仅供参考，不构成任何投资建议</text>
+  <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 03 / SECTORS</text>
 </svg>`;
 }

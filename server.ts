@@ -7,7 +7,7 @@ import { createServer as createViteServer } from 'vite';
 import { getMarketOverview } from './server/fuyaoClient';
 import { generateGeminiDeepReport } from './server/geminiAnalyzer';
 import { sendDingTalkMarkdown } from './server/dingtalk';
-import { renderBothReportCharts, renderChartPng, type ChartKind } from './server/chartRenderer';
+import { renderAllReportCharts, renderChartPng, type ChartKind } from './server/chartRenderer';
 import {
   appendPushLog,
   getEffectiveDingTalkCredentials,
@@ -23,7 +23,11 @@ import {
   getBeijingParts,
   validateDingTalkWebhook,
 } from './src/lib/quantEngine';
-import { buildOverviewCardSvg, buildSentimentCardSvg } from './src/lib/reportCardSvg';
+import {
+  buildOverviewCardSvg,
+  buildSectorsCardSvg,
+  buildSentimentCardSvg,
+} from './src/lib/reportCardSvg';
 
 const PORT = 3000;
 
@@ -75,10 +79,13 @@ function attachChartImagesToMarkdown(
   const ts = Date.now();
   const overviewImg = `${baseUrl}/api/charts/overview/${tradeDate}.png?v=${ts}`;
   const sentimentImg = `${baseUrl}/api/charts/sentiment/${tradeDate}.png?v=${ts}`;
+  const sectorsImg = `${baseUrl}/api/charts/sectors/${tradeDate}.png?v=${ts}`;
   const imagesBlock = [
     `![A股收盘总览](${overviewImg})`,
     '',
-    `![市场综合情绪拆解](${sentimentImg})`,
+    `![市场综合情绪拆解与近8个交易日连板天梯](${sentimentImg})`,
+    '',
+    `![行业板块五维量化评分](${sectorsImg})`,
     '',
     '---',
     '',
@@ -106,7 +113,7 @@ async function runDailyPipeline(params: {
   baseUrl: string;
 }) {
   const overview = await getMarketOverview(true);
-  await renderBothReportCharts(overview, true);
+  await renderAllReportCharts(overview, true);
 
   let report;
   if (process.env.GEMINI_API_KEY?.trim()) {
@@ -140,7 +147,7 @@ async function runDailyPipeline(params: {
     markdown: imgResult.finalMarkdown,
   });
 
-  const detailMsg = imgResult.reason ? `${sendRes.message}（${imgResult.reason}）` : imgResult.attached ? `${sendRes.message}（已附总览与情绪拆解图）` : sendRes.message;
+  const detailMsg = imgResult.reason ? `${sendRes.message}（${imgResult.reason}）` : imgResult.attached ? `${sendRes.message}（已附总览、情绪天梯与板块评分三图）` : sendRes.message;
 
   const logs = appendPushLog({
     id: `push-${params.trigger}-${Date.now()}`,
@@ -177,7 +184,7 @@ async function startServer() {
     try {
       const kind = req.params.kind as ChartKind;
       const file = req.params.file;
-      if (kind !== 'overview' && kind !== 'sentiment') {
+      if (kind !== 'overview' && kind !== 'sentiment' && kind !== 'sectors') {
         res.status(404).json({ error: '无效的图表类型' });
         return;
       }
@@ -190,7 +197,12 @@ async function startServer() {
       const overview = await getMarketOverview(false);
 
       if (ext === 'svg') {
-        const svg = kind === 'overview' ? buildOverviewCardSvg(overview) : buildSentimentCardSvg(overview);
+        const svg =
+          kind === 'overview'
+            ? buildOverviewCardSvg(overview)
+            : kind === 'sentiment'
+              ? buildSentimentCardSvg(overview)
+              : buildSectorsCardSvg(overview);
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.send(svg);
@@ -240,8 +252,8 @@ async function startServer() {
         report = buildDefaultAnalysisReport(overview);
       }
 
-      // Keep both rendered PNG charts fresh for the new report
-      await renderBothReportCharts(overview, true).catch(() => undefined);
+      // Keep all 3 rendered PNG charts fresh for the new report
+      await renderAllReportCharts(overview, true).catch(() => undefined);
 
       const reports = saveReport(report);
       res.json({ report, reports, overview });
@@ -343,7 +355,7 @@ async function startServer() {
           : targetReport.dingtalkMarkdown;
 
       if (includeImages) {
-        await renderBothReportCharts(overview, true);
+        await renderAllReportCharts(overview, true);
       }
       const baseUrl = resolvePublicBaseUrl(req);
       const imgResult = attachChartImagesToMarkdown(

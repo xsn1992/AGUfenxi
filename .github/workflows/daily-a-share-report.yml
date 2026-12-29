@@ -46,4 +46,6 @@ jobs:
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_KEYWORD: ${{ secrets.DINGTALK_KEYWORD || '收评' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IMAGE_CDN_HOST: ${{ secrets.IMAGE_CDN_HOST }}
+          CUSTOM_IMAGE_BASE_URL: ${{ secrets.CUSTOM_IMAGE_BASE_URL }}
         run: npx tsx scripts/run-daily-push.ts

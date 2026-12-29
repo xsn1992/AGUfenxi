@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildOverviewCardSvg, buildSentimentCardSvg, escapeXml } from './reportCardSvg';
+import {
+  buildOverviewCardSvg,
+  buildSectorsCardSvg,
+  buildSentimentCardSvg,
+  escapeXml,
+} from './reportCardSvg';
 import { buildMarketOverview } from '../../server/fuyaoClient';
 import { buildSeedMarketInput } from '../../server/seedSnapshot';
 
@@ -29,3 +34,13 @@ test('buildSentimentCardSvg renders 5-factor breakdown, ladder, and scenarios wi
   assert.ok(svg.includes('高开强攻'));
   assert.ok(!svg.includes('NaN'));
 });
+
+test('buildSectorsCardSvg renders 5-factor sector rankings and weak strip without NaN', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const svg = buildSectorsCardSvg(payload);
+  assert.ok(svg.startsWith('<?xml version="1.0"'));
+  assert.ok(svg.includes('行业板块五维量化评分'));
+  assert.ok(svg.includes('弱势回避板块'));
+  assert.ok(!svg.includes('NaN'));
+});
+

@@ -4,7 +4,7 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import { getMarketOverview } from '../server/fuyaoClient';
 import { generateGeminiDeepReport } from '../server/geminiAnalyzer';
-import { renderBothReportCharts } from '../server/chartRenderer';
+import { renderAllReportCharts } from '../server/chartRenderer';
 import { sendDingTalkMarkdown } from '../server/dingtalk';
 import { buildDefaultAnalysisReport } from '../src/lib/quantEngine';
 
@@ -12,15 +12,81 @@ function git(args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 }
 
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function probeImageUrl(url: string): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      signal: controller.signal,
+      headers: { Accept: 'image/png,image/*;q=0.8' },
+    });
+    if (!res.ok) return false;
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('image/')) return false;
+    const buf = await res.arrayBuffer();
+    return buf.byteLength > 1000;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolve a China/DingTalk-reachable HTTPS base URL for the 3 committed daily PNGs.
+ * Avoids raw.githubusercontent.com (often blocked/timing out in mainland China).
+ */
+async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<string | null> {
+  const customBase = process.env.CUSTOM_IMAGE_BASE_URL?.trim().replace(/\/+$/, '');
+  if (customBase && /^https:\/\//i.test(customBase)) {
+    return customBase;
+  }
+
+  const preferredHost = process.env.IMAGE_CDN_HOST?.trim().toLowerCase();
+  const defaultHosts = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net'];
+  const hosts: string[] = [];
+  if (preferredHost && /^[a-z0-9.-]+$/.test(preferredHost)) {
+    hosts.push(preferredHost);
+  }
+  for (const h of defaultHosts) {
+    if (!hosts.includes(h)) hosts.push(h);
+  }
+
+  const files = ['latest-overview.png', 'latest-sentiment.png', 'latest-sectors.png'];
+  for (const host of hosts) {
+    const base = `https://${host}/gh/${ghRepo}@${commitSha}/daily-charts`;
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      const ok = await probeImageUrl(`${base}/${files[0]}`);
+      if (ok) {
+        // Pre-warm the other 2 PNGs so DingTalk hits a hot edge cache on first load
+        await Promise.all(files.slice(1).map((f) => probeImageUrl(`${base}/${f}`)));
+        console.log(`CDN 预热成功: ${base}`);
+        return base;
+      }
+      await sleep(2500);
+    }
+    console.warn(`CDN 节点暂未就绪，尝试下一节点: ${host}`);
+  }
+
+  // Fallback to fastly/cdn jsDelivr even if runner probe timed out, unless repo might be private
+  console.warn(
+    '所有 jsDelivr 节点预热均未返回 200 图片，请确认 GitHub 仓库已设为公开(Public)；仍将使用 cdn.jsdelivr.net 地址发送。'
+  );
+  return `https://${hosts[0]}/gh/${ghRepo}@${commitSha}/daily-charts`;
+}
+
 /**
  * Standalone daily post-market runner for GitHub Actions (100% free serverless cron).
  * 1. Fetches live data from Fuyao Financial-API
- * 2. Generates PNG charts (收盘总览图 + 市场综合情绪拆解图)
+ * 2. Generates 3 PNG charts: 收盘总览图 + 市场综合情绪拆解与近8日连板天梯 + 行业板块五维量化评分
  * 3. Generates report (Gemini AI if GEMINI_API_KEY is set, otherwise pure quant rules)
- * 4. In GitHub Actions, commits PNGs under daily-charts/ and embeds commit-pinned raw URLs
+ * 4. Commits PNGs under daily-charts/ and embeds China-friendly jsDelivr commit-pinned HTTPS URLs
  * 5. Sends Markdown with embedded PNG images + 500-word brief to DingTalk robot
- *
- * Local verification: npx tsx scripts/run-daily-push.ts --dry-run
  */
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
@@ -35,7 +101,7 @@ async function main() {
   }
 
   const overview = await getMarketOverview(true);
-  const { overviewPath, sentimentPath } = await renderBothReportCharts(overview, true);
+  const { overviewPath, sentimentPath, sectorsPath } = await renderAllReportCharts(overview, true);
 
   let report;
   if (process.env.GEMINI_API_KEY?.trim()) {
@@ -54,13 +120,13 @@ async function main() {
     console.log(`- 交易日: ${overview.tradeDate} (数据源: ${overview.dataSource})`);
     console.log(`- 报告标题: ${report.headline} (引擎: ${report.generatedBy})`);
     console.log(`- 总览图: ${overviewPath} (${fs.statSync(overviewPath).size} bytes)`);
-    console.log(`- 情绪图: ${sentimentPath} (${fs.statSync(sentimentPath).size} bytes)`);
+    console.log(`- 情绪与连板天梯图: ${sentimentPath} (${fs.statSync(sentimentPath).size} bytes)`);
+    console.log(`- 行业板块五维评分图: ${sectorsPath} (${fs.statSync(sectorsPath).size} bytes)`);
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
     console.log(`- 关键词「${keyword}」: ${hasKw ? '已包含' : '发送时将自动补全前缀'}`);
     return;
   }
 
-  // Copy PNGs to daily-charts/ and commit in GitHub Actions so DingTalk fetches them via HTTPS
   let imagePrefix = '';
   const ghRepo = process.env.GITHUB_REPOSITORY?.trim();
   const ghBranch = process.env.GITHUB_REF_NAME?.trim() || 'main';
@@ -69,11 +135,17 @@ async function main() {
     fs.mkdirSync(pubDir, { recursive: true });
     fs.copyFileSync(overviewPath, path.join(pubDir, 'latest-overview.png'));
     fs.copyFileSync(sentimentPath, path.join(pubDir, 'latest-sentiment.png'));
+    fs.copyFileSync(sectorsPath, path.join(pubDir, 'latest-sectors.png'));
 
     try {
       git(['config', 'user.name', 'github-actions[bot]']);
       git(['config', 'user.email', '41898282+github-actions[bot]@users.noreply.github.com']);
-      git(['add', 'daily-charts/latest-overview.png', 'daily-charts/latest-sentiment.png']);
+      git([
+        'add',
+        'daily-charts/latest-overview.png',
+        'daily-charts/latest-sentiment.png',
+        'daily-charts/latest-sectors.png',
+      ]);
 
       let hasStagedChanges = false;
       try {
@@ -88,17 +160,20 @@ async function main() {
         git(['push', 'origin', `HEAD:${ghBranch}`]);
       }
 
-      // Pin URL to exact commit SHA so DingTalk never loads a stale CDN-cached image
       const commitSha = git(['rev-parse', 'HEAD']);
-      const rawBase = `https://raw.githubusercontent.com/${ghRepo}/${commitSha}/daily-charts`;
-      imagePrefix = [
-        `![A股收盘总览](${rawBase}/latest-overview.png)`,
-        '',
-        `![市场综合情绪拆解](${rawBase}/latest-sentiment.png)`,
-        '',
-        '---',
-        '',
-      ].join('\n');
+      const cdnBase = await resolveWarmCdnBase(ghRepo, commitSha);
+      if (cdnBase) {
+        imagePrefix = [
+          `![A股收盘总览](${cdnBase}/latest-overview.png)`,
+          '',
+          `![市场综合情绪拆解与近8个交易日连板天梯](${cdnBase}/latest-sentiment.png)`,
+          '',
+          `![行业板块五维量化评分](${cdnBase}/latest-sectors.png)`,
+          '',
+          '---',
+          '',
+        ].join('\n');
+      }
     } catch (err) {
       console.warn('GitHub 图表上传跳过（将仅发送文字版）:', err instanceof Error ? err.message : err);
     }

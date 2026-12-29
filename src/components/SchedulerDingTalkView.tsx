@@ -101,6 +101,7 @@ export function SchedulerDingTalkView({
 
   const overviewPngUrl = `/api/charts/overview/${tradeDate}.png?v=${chartVersion}`;
   const sentimentPngUrl = `/api/charts/sentiment/${tradeDate}.png?v=${chartVersion}`;
+  const sectorsPngUrl = `/api/charts/sectors/${tradeDate}.png?v=${chartVersion}`;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -216,7 +217,7 @@ export function SchedulerDingTalkView({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">随推送附带的收评图片预览</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端实时渲染两张 1200px 高清 PNG 图表（收盘总览图 + 市场综合情绪拆解图），钉钉端可直接展开查看。
+              服务端实时渲染三张 1200px 高清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分），通过 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。
             </p>
           </div>
           <button
@@ -253,10 +254,10 @@ export function SchedulerDingTalkView({
 
           <figure className="space-y-2">
             <div className="flex items-center justify-between text-xs">
-              <figcaption className="font-medium text-slate-800">图 2：市场综合情绪拆解（五维指标 + 连板天梯）</figcaption>
+              <figcaption className="font-medium text-slate-800">图 2：市场综合情绪拆解与近 8 个交易日连板天梯</figcaption>
               <a
                 href={`/api/charts/sentiment/${tradeDate}.png?refresh=1&v=${chartVersion}`}
-                download={`A股情绪拆解-${tradeDate}.png`}
+                download={`A股情绪拆解与连板天梯-${tradeDate}.png`}
                 className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -266,12 +267,33 @@ export function SchedulerDingTalkView({
             <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
               <img
                 src={sentimentPngUrl}
-                alt={`${tradeDate} 市场综合情绪拆解图`}
+                alt={`${tradeDate} 市场综合情绪拆解与近8个交易日连板天梯图`}
                 className="w-full h-auto block"
               />
             </div>
           </figure>
         </div>
+
+        <figure className="space-y-2 pt-2">
+          <div className="flex items-center justify-between text-xs">
+            <figcaption className="font-medium text-slate-800">图 3：行业板块五维量化评分（TOP 10 五维因子构成 + 弱势回避 TOP 4）</figcaption>
+            <a
+              href={`/api/charts/sectors/${tradeDate}.png?refresh=1&v=${chartVersion}`}
+              download={`A股行业板块五维量化评分-${tradeDate}.png`}
+              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium"
+            >
+              <Download className="w-3.5 h-3.5" />
+              下载 PNG
+            </a>
+          </div>
+          <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
+            <img
+              src={sectorsPngUrl}
+              alt={`${tradeDate} 行业板块五维量化评分图`}
+              className="w-full h-auto block"
+            />
+          </div>
+        </figure>
       </section>
 
       {/* Main Split: Config Form + Live DingTalk Payload Tester */}
@@ -280,7 +302,7 @@ export function SchedulerDingTalkView({
           <div className="pb-3 border-b border-slate-100">
             <h3 className="text-sm font-semibold text-slate-900">定时复盘与钉钉 API 配置</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端将于每日设定时间自动拉取收盘行情、生成两张高清图与 500 字精炼文章并推送钉钉。
+              服务端将于每日设定时间自动拉取收盘行情、生成三张高清图与 500 字精炼文章并推送钉钉。
             </p>
           </div>
 
@@ -320,7 +342,7 @@ export function SchedulerDingTalkView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="include-images" className="text-sm font-medium text-slate-900">
-                  推送时附带总览与情绪拆解图
+                  推送时附带三张高清收评图
                 </label>
                 <div className="text-xs text-slate-500">以公网 HTTPS 图片链接嵌入钉钉 Markdown</div>
               </div>
@@ -410,7 +432,7 @@ export function SchedulerDingTalkView({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">钉钉推送预览与手动触发</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {includeImages ? '点击推送后将自动在正文顶部附带上方两张高清收评图片。' : '当前为纯文字 Markdown 推送模式。'}
+                {includeImages ? '点击推送后将自动在正文顶部附带上方三张高清收评图片。' : '当前为纯文字 Markdown 推送模式。'}
               </p>
             </div>
             <button
@@ -470,7 +492,7 @@ export function SchedulerDingTalkView({
             <ol className="text-xs text-slate-600 space-y-1 list-decimal list-inside leading-relaxed">
               <li>将本项目推送到你的 GitHub 仓库（公开库完全无限免费）。</li>
               <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
-              <li>到点自动拉取扶摇实时数据、渲染两张高清 PNG 图片、提交到 <span className="font-mono">daily-charts/</span> 生成免费公网图片地址并推送钉钉。</li>
+              <li>到点自动拉取扶摇实时数据、渲染三张高清 PNG 图片（总览、情绪与近 8 日连板天梯、行业板块五维量化评分）、提交至 <span className="font-mono">daily-charts/</span> 并经 jsDelivr 多线路 CDN 预热加速后推送钉钉。</li>
             </ol>
           </div>
 
