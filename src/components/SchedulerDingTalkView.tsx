@@ -537,8 +537,8 @@ export function SchedulerDingTalkView({
             </p>
             <ol className="text-xs text-slate-600 space-y-1 list-decimal list-inside leading-relaxed">
               <li>将本项目推送到你的 GitHub 仓库（公开库完全无限免费）。</li>
-              <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
-              <li>到点自动拉取扶摇实时数据、渲染五张高清 PNG 图片（总览、情绪与近 8 日连板天梯、行业板块五维量化评分、概念题材热度与炸板大面监控、顶底量化定位与阶梯仓位分布）、提交至 <span className="font-mono">daily-charts/</span> 并经 jsDelivr 多线路 CDN 预热加速后推送钉钉。</li>
+              <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（推荐同时填入 <span className="font-mono">DINGTALK_APP_KEY</span>、<span className="font-mono">DINGTALK_APP_SECRET</span> 启用钉钉 <span className="font-mono">media_id</span> 免预热直传；可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
+              <li>到点自动拉取行情数据并渲染五张高清 PNG 图片；若已配置应用凭证，直接上传钉钉素材库换取 <span className="font-mono">media_id</span> 秒开推送（免 Git 提交与 CDN 预热）；未配置时自动回退至国内加速镜像，并按「文字复盘 + 分批图解」发送。</li>
             </ol>
           </div>
 

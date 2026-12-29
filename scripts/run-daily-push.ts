@@ -5,7 +5,7 @@ import { execFileSync } from 'child_process';
 import { getMarketOverview } from '../server/fuyaoClient';
 import { generateGeminiDeepReport } from '../server/geminiAnalyzer';
 import { renderAllReportCharts } from '../server/chartRenderer';
-import { sendDingTalkMarkdown } from '../server/dingtalk';
+import { sendDingTalkMarkdown, uploadChartsToDingTalkMedia } from '../server/dingtalk';
 import { buildDefaultAnalysisReport } from '../src/lib/quantEngine';
 
 function git(args: string[]): string {
@@ -48,7 +48,15 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
   }
 
   const preferredHost = process.env.IMAGE_CDN_HOST?.trim().toLowerCase();
-  const defaultHosts = ['cdn.jsdelivr.net', 'fastly.jsdelivr.net', 'gcore.jsdelivr.net'];
+  // Prioritize China-accessible CDN mirrors first: GitHub Actions runs in the US, where
+  // cdn.jsdelivr.net always succeeds fast even though DingTalk / mainland China often stalls on it.
+  const defaultHosts = [
+    'cdn.jsdmirror.com',
+    'fastly.jsdelivr.net',
+    'testingcf.jsdelivr.net',
+    'gcore.jsdelivr.net',
+    'cdn.jsdelivr.net',
+  ];
   const hosts: string[] = [];
   if (preferredHost && /^[a-z0-9.-]+$/.test(preferredHost)) {
     hosts.push(preferredHost);
@@ -67,21 +75,19 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
   for (const host of hosts) {
     const base = `https://${host}/gh/${ghRepo}@${commitSha}/daily-charts`;
     for (let attempt = 1; attempt <= 4; attempt++) {
-      const ok = await probeImageUrl(`${base}/${files[0]}`);
-      if (ok) {
-        // Pre-warm the other 2 PNGs so DingTalk hits a hot edge cache on first load
-        await Promise.all(files.slice(1).map((f) => probeImageUrl(`${base}/${f}`)));
-        console.log(`CDN 预热成功: ${base}`);
+      const results = await Promise.all(files.map((f) => probeImageUrl(`${base}/${f}`)));
+      if (results.every(Boolean)) {
+        console.log(`CDN 全量预热成功 (${files.length}/5): ${base}`);
         return base;
       }
       await sleep(2500);
     }
-    console.warn(`CDN 节点暂未就绪，尝试下一节点: ${host}`);
+    console.warn(`CDN 节点暂未全量就绪，尝试下一节点: ${host}`);
   }
 
-  // Fallback to fastly/cdn jsDelivr even if runner probe timed out, unless repo might be private
+  // Fallback to China-friendly mirror even if runner probe timed out
   console.warn(
-    '所有 jsDelivr 节点预热均未返回 200 图片，请确认 GitHub 仓库已设为公开(Public)；仍将使用 cdn.jsdelivr.net 地址发送。'
+    '所有 CDN 节点预热均未全部返回 200 图片，请确认 GitHub 仓库已设为公开(Public)；仍将使用首优先级镜像发送。'
   );
   return `https://${hosts[0]}/gh/${ghRepo}@${commitSha}/daily-charts`;
 }
@@ -123,9 +129,15 @@ async function main() {
   }
 
   if (dryRun) {
+    const mediaDirectReady = Boolean(
+      process.env.DINGTALK_APP_KEY?.trim() && process.env.DINGTALK_APP_SECRET?.trim()
+    );
     console.log('[DRY-RUN] 演练完成，未推送 GitHub 或钉钉');
     console.log(`- 交易日: ${overview.tradeDate} (数据源: ${overview.dataSource})`);
     console.log(`- 报告标题: ${report.headline} (引擎: ${report.generatedBy})`);
+    console.log(
+      `- 图片推送模式: ${mediaDirectReady ? '钉钉 media_id 直传（免预热）' : 'CDN 镜像回退（未配置 DINGTALK_APP_KEY / DINGTALK_APP_SECRET）'}`
+    );
     console.log(`- 总览图: ${overviewPath} (${fs.statSync(overviewPath).size} bytes)`);
     console.log(`- 情绪与连板天梯图: ${sentimentPath} (${fs.statSync(sentimentPath).size} bytes)`);
     console.log(`- 行业板块五维评分图: ${sectorsPath} (${fs.statSync(sectorsPath).size} bytes)`);
@@ -136,10 +148,44 @@ async function main() {
     return;
   }
 
-  let imagePrefix = '';
+  const localCharts = [
+    { label: '收盘总览', filePath: overviewPath, remoteFile: 'latest-overview.png' },
+    { label: '情绪拆解与近8日连板天梯', filePath: sentimentPath, remoteFile: 'latest-sentiment.png' },
+    { label: '行业板块五维量化评分', filePath: sectorsPath, remoteFile: 'latest-sectors.png' },
+    { label: '概念题材热度与炸板监控', filePath: conceptsPath, remoteFile: 'latest-concepts.png' },
+    { label: '顶底量化定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
+  ];
+
+  const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';
+  const appSecret = process.env.DINGTALK_APP_SECRET?.trim() || '';
+  let mediaItems: Array<{ label: string; url: string }> = [];
+  let usingDirectMedia = false;
+
+  // Priority 1: Direct DingTalk media_id upload (zero GitHub commit, zero CDN warm-up, zero external timeout)
+  if (appKey && appSecret) {
+    try {
+      const uploaded = await uploadChartsToDingTalkMedia({
+        appKey,
+        appSecret,
+        items: localCharts.map((c) => ({ label: c.label, filePath: c.filePath })),
+      });
+      mediaItems = uploaded.map((u) => ({ label: u.label, url: u.mediaId }));
+      usingDirectMedia = true;
+      console.log(`钉钉 media_id 直传成功 (${mediaItems.length}/5)，跳过 GitHub 图片提交与 CDN 预热`);
+    } catch (err) {
+      console.warn(
+        `钉钉 media_id 直传失败，回退至 CDN 镜像模式: ${err instanceof Error ? err.message : err}`
+      );
+    }
+  } else {
+    console.log('未配置 DINGTALK_APP_KEY / DINGTALK_APP_SECRET，使用国内 CDN 镜像回退模式');
+  }
+
+  // Priority 2 fallback: Commit PNGs to daily-charts/ and warm China-friendly CDN mirrors
+  let cdnBase: string | null = null;
   const ghRepo = process.env.GITHUB_REPOSITORY?.trim();
   const ghBranch = process.env.GITHUB_REF_NAME?.trim() || 'main';
-  if (ghRepo && process.env.GITHUB_ACTIONS === 'true') {
+  if (!usingDirectMedia && ghRepo && process.env.GITHUB_ACTIONS === 'true') {
     const pubDir = path.resolve(process.cwd(), 'daily-charts');
     fs.mkdirSync(pubDir, { recursive: true });
     fs.copyFileSync(overviewPath, path.join(pubDir, 'latest-overview.png'));
@@ -174,40 +220,91 @@ async function main() {
       }
 
       const commitSha = git(['rev-parse', 'HEAD']);
-      const cdnBase = await resolveWarmCdnBase(ghRepo, commitSha);
-      if (cdnBase) {
-        imagePrefix = [
-          `![A股收盘总览](${cdnBase}/latest-overview.png)`,
-          '',
-          `![市场综合情绪拆解与近8个交易日连板天梯](${cdnBase}/latest-sentiment.png)`,
-          '',
-          `![行业板块五维量化评分](${cdnBase}/latest-sectors.png)`,
-          '',
-          `![概念题材热度与炸板大面监控](${cdnBase}/latest-concepts.png)`,
-          '',
-          `![顶底量化定位与阶梯仓位分布](${cdnBase}/latest-positions.png)`,
-          '',
-          '---',
-          '',
-        ].join('\n');
-      }
+      cdnBase = await resolveWarmCdnBase(ghRepo, commitSha);
     } catch (err) {
       console.warn('GitHub 图表上传跳过（将仅发送文字版）:', err instanceof Error ? err.message : err);
     }
   }
 
-  const finalMarkdown = `${imagePrefix}${report.dingtalkMarkdown}`;
-  const res = await sendDingTalkMarkdown({
+  // Send text report first (zero external image fetches) so DingTalk always returns errcode 0 cleanly.
+  // When falling back to CDN URLs, include clickable backup links for clients that block inline images.
+  const chartItems = usingDirectMedia
+    ? mediaItems
+    : cdnBase
+      ? localCharts.map((c) => ({ label: c.label, url: `${cdnBase}/${c.remoteFile}` }))
+      : [];
+
+  const linkAppendix =
+    !usingDirectMedia && chartItems.length
+      ? [
+          '',
+          '---',
+          '',
+          '#### 高清原图直达（若内联图加载慢可点击打开）',
+          ...chartItems.map((c, idx) => `> ${idx + 1}. [${c.label}](${c.url})`),
+        ].join('\n')
+      : '';
+
+  const textRes = await sendDingTalkMarkdown({
     webhookUrl: webhookUrl!,
     keyword,
     title: report.headline,
-    markdown: finalMarkdown,
+    markdown: `${report.dingtalkMarkdown}${linkAppendix}`,
   });
 
-  if (!res.ok) {
-    throw new Error(res.message);
+  if (!textRes.ok) {
+    if (textRes.ambiguousDelivery) {
+      console.warn(`::warning::${textRes.message}`);
+    } else {
+      throw new Error(textRes.message);
+    }
+  } else {
+    console.log(`文字复盘推送成功: ${report.headline} (${overview.tradeDate})`);
   }
-  console.log(`推送成功: ${report.headline} (${overview.tradeDate})`);
+
+  // Send inline charts in two small batches (3 + 2) so DingTalk's markdown image proxy
+  // does not time out and return errcode -1 trying to fetch 5 large PNGs at once.
+  if (chartItems.length > 0) {
+    const batches = [
+      {
+        title: `${overview.tradeDate} ${keyword}图解（1/2）`,
+        heading: `### ${overview.tradeDate} ${keyword}图解（1/2：总览 · 情绪 · 板块）`,
+        items: chartItems.slice(0, 3),
+      },
+      {
+        title: `${overview.tradeDate} ${keyword}图解（2/2）`,
+        heading: `### ${overview.tradeDate} ${keyword}图解（2/2：题材 · 顶底仓位）`,
+        items: chartItems.slice(3),
+      },
+    ];
+
+    for (const batch of batches) {
+      await sleep(1200);
+      const batchMd = [
+        batch.heading,
+        '',
+        ...batch.items.flatMap((c) => [`**${c.label}**`, '', `![${c.label}](${c.url})`, '']),
+        '> 仅供参考，不提供任何建议',
+      ].join('\n');
+
+      const imgRes = await sendDingTalkMarkdown({
+        webhookUrl: webhookUrl!,
+        keyword,
+        title: batch.title,
+        markdown: batchMd,
+      });
+
+      if (!imgRes.ok) {
+        if (imgRes.ambiguousDelivery) {
+          console.warn(`::warning::${batch.title} -> ${imgRes.message}`);
+        } else {
+          console.warn(`::warning::${batch.title} 发送异常 -> ${imgRes.message}`);
+        }
+      } else {
+        console.log(`图解推送成功: ${batch.title}`);
+      }
+    }
+  }
 }
 
 main().catch((err) => {

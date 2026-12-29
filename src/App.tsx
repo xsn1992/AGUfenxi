@@ -383,7 +383,7 @@ export default function App() {
         </main>
 
         <footer className="px-4 lg:px-8 py-4 border-t border-slate-200 bg-white text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
-          <span>A股收盘量化复盘引擎 · 数据接口适配同花顺扶摇 Financial-API</span>
+          <span>A股收盘量化复盘引擎 · 数据接口适配同花顺</span>
           <span>仅供参考，不提供任何建议</span>
         </footer>
       </div>

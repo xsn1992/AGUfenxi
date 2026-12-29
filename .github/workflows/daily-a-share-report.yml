@@ -45,6 +45,8 @@ jobs:
           FUYAO_API_KEY: ${{ secrets.FUYAO_API_KEY }}
           DINGTALK_WEBHOOK_URL: ${{ secrets.DINGTALK_WEBHOOK_URL }}
           DINGTALK_KEYWORD: ${{ secrets.DINGTALK_KEYWORD || '收评' }}
+          DINGTALK_APP_KEY: ${{ secrets.DINGTALK_APP_KEY }}
+          DINGTALK_APP_SECRET: ${{ secrets.DINGTALK_APP_SECRET }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           IMAGE_CDN_HOST: ${{ secrets.IMAGE_CDN_HOST }}
           CUSTOM_IMAGE_BASE_URL: ${{ secrets.CUSTOM_IMAGE_BASE_URL }}
