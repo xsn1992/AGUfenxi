@@ -313,6 +313,9 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto space-y-5">
+          <div className="bg-slate-50 border border-slate-200/80 text-slate-600 rounded-md px-3.5 py-2 text-xs flex items-center justify-between gap-2">
+            <span>本页面所有数据与图表由量化模型自动统计生成，仅供参考，不提供任何建议。</span>
+          </div>
           {market?.dataSource === 'cached_snapshot' && (
             <div className="bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E] rounded-lg px-4 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
               <span>{market.dataSourceNote}</span>
@@ -381,7 +384,7 @@ export default function App() {
 
         <footer className="px-4 lg:px-8 py-4 border-t border-slate-200 bg-white text-xs text-slate-400 flex flex-wrap items-center justify-between gap-2">
           <span>A股收盘量化复盘引擎 · 数据接口适配同花顺扶摇 Financial-API</span>
-          <span>量化模型分析结果仅供参考，不构成任何投资建议</span>
+          <span>仅供参考，不提供任何建议</span>
         </footer>
       </div>
     </div>

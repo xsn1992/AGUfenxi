@@ -22,6 +22,7 @@ export function ReportForecastView({
   onPushDingTalk,
 }: ReportForecastViewProps) {
   const [copied, setCopied] = useState(false);
+  const [copiedDouyin, setCopiedDouyin] = useState(false);
 
   const handleCopy = async () => {
     if (!activeReport) return;
@@ -29,6 +30,17 @@ export function ReportForecastView({
       await navigator.clipboard.writeText(activeReport.briefArticle500);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Fallback ignored cleanly
+    }
+  };
+
+  const handleCopyDouyin = async () => {
+    if (!activeReport?.douyinSummary200) return;
+    try {
+      await navigator.clipboard.writeText(activeReport.douyinSummary200);
+      setCopiedDouyin(true);
+      setTimeout(() => setCopiedDouyin(false), 2000);
     } catch {
       // Fallback ignored cleanly
     }
@@ -192,6 +204,10 @@ export function ReportForecastView({
                 ))}
               </div>
             </section>
+
+            <div className="pt-4 border-t border-slate-100 text-xs text-slate-500">
+              免责声明：本报告所有内容由量化模型与数据自动生成，仅供参考，不提供任何建议。
+            </div>
           </article>
 
           {/* Right: Refined 500-Word Article Ready for DingTalk Push */}
@@ -227,11 +243,39 @@ export function ReportForecastView({
               {activeReport.briefArticle500}
             </div>
 
+            {activeReport.douyinSummary200 && (
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <div className="text-xs font-semibold text-slate-900">抖音宣发精简版（合规版）</div>
+                    <div className="text-[11px] text-slate-500 tabular-nums">
+                      {Array.from(activeReport.douyinSummary200).length} / 200 字 · 无个股/无买卖词/无导流
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCopyDouyin}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
+                  >
+                    {copiedDouyin ? <Check className="w-3.5 h-3.5 text-[#0E7C5A]" /> : <Copy className="w-3.5 h-3.5" />}
+                    {copiedDouyin ? '已复制' : '复制'}
+                  </button>
+                </div>
+                <div className="text-xs text-slate-800 leading-6 bg-[#FFFBEB]/60 border border-[#FDE68A]/70 rounded-md p-3">
+                  {activeReport.douyinSummary200}
+                </div>
+              </div>
+            )}
+
             <div className="pt-2 border-t border-slate-100">
               <div className="text-xs font-medium text-slate-600 mb-2">钉钉 Markdown 结构预览</div>
               <pre className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-100 rounded-md p-3 overflow-x-auto max-h-60 whitespace-pre-wrap leading-relaxed">
                 {activeReport.dingtalkMarkdown}
               </pre>
+            </div>
+
+            <div className="text-[11px] text-slate-500">
+              仅供参考，不提供任何建议。
             </div>
           </aside>
         </div>

@@ -8,6 +8,7 @@ import {
   computeMACD,
   computeRSI,
   computeSMA,
+  computeVolumePriceMetrics,
 } from './topBottomEngine';
 import type { HistoricalBar, IndexRaw, MarketSentimentOverall } from '../types/market';
 
@@ -99,4 +100,50 @@ test('analyzeIndexTopBottom ranks deep selloff closer to bottom and higher posit
   const payload = buildTopBottomPayload('2026-12-29', [bottomIdx, topIdx], neutralSentiment);
   assert.equal(payload.indices.length, 2);
   assert.ok(payload.recommendedTotalPositionPct >= 10 && payload.recommendedTotalPositionPct <= 90);
+  assert.ok(payload.overallVolumeRatio > 0);
+  assert.ok(payload.overallVolumeLabel.length > 0);
+});
+
+test('computeVolumePriceMetrics computes volRatio, VWAP20, and OBV divergence', () => {
+  // Price drifting up >2% over 10 days while down days carry heavier volume -> bear divergence
+  const bearBars: HistoricalBar[] = Array.from({ length: 30 }, (_, i) => {
+    const close = 3500 + i * 8 + (i % 2 === 0 ? 12 : -4);
+    const isUp = i === 0 ? true : close > (3500 + (i - 1) * 8 + ((i - 1) % 2 === 0 ? 12 : -4));
+    const amt = isUp ? 3600 : 7600;
+    return {
+      date: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`,
+      dateMs: i,
+      open: close - 5,
+      high: close + 10,
+      low: close - 8,
+      close,
+      volume: amt * 1000,
+      turnoverYi: amt,
+    };
+  });
+  const bear = computeVolumePriceMetrics(bearBars, bearBars[29].close, 0.2, 85);
+  assert.ok(bear.vwap20 > 3500);
+  assert.ok(bear.volRatioToday > 0);
+  assert.equal(bear.obvDivergence, 'bear_div');
+  assert.ok(bear.volumePriceRiskScore > 65);
+
+  // Price drifting down <-2% over 10 days while up days carry heavier volume -> bull divergence
+  const bullBars: HistoricalBar[] = Array.from({ length: 30 }, (_, i) => {
+    const close = 3800 - i * 8 + (i % 2 === 0 ? 4 : -12);
+    const isUp = i === 0 ? true : close > (3800 - (i - 1) * 8 + ((i - 1) % 2 === 0 ? 4 : -12));
+    const amt = isUp ? 7800 : 3200;
+    return {
+      date: `2026-11-${String((i % 28) + 1).padStart(2, '0')}`,
+      dateMs: i,
+      open: close + 5,
+      high: close + 8,
+      low: close - 10,
+      close,
+      volume: amt * 1000,
+      turnoverYi: amt,
+    };
+  });
+  const bull = computeVolumePriceMetrics(bullBars, bullBars[29].close, -0.2, 18);
+  assert.equal(bull.obvDivergence, 'bull_div');
+  assert.ok(bull.volumePriceRiskScore < 40);
 });

@@ -30,7 +30,11 @@ export async function sendDingTalkMarkdown(params: {
   const kw = (params.keyword ?? '收评').trim() || '收评';
   const cleanTitle = params.title.replace(/[\r\n]+/g, ' ').trim();
   const finalTitle = (cleanTitle.includes(kw) ? cleanTitle : `[${kw}] ${cleanTitle}`).slice(0, 80);
-  const finalBody = params.markdown.includes(kw) ? params.markdown : `**${kw}**\n\n${params.markdown}`;
+  const disclaimer = '仅供参考，不提供任何建议';
+  const withKeyword = params.markdown.includes(kw) ? params.markdown : `**${kw}**\n\n${params.markdown}`;
+  const finalBody = withKeyword.includes(disclaimer)
+    ? withKeyword
+    : `${withKeyword}\n\n---\n\n> ${disclaimer}`;
 
   const payload = JSON.stringify({
     msgtype: 'markdown',

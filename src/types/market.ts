@@ -275,6 +275,22 @@ export interface TopBottomTechnicals {
   rangeLow: number;
   rangeHigh: number;
   pricePercentile: number; // 0..100 within lookback window
+  volMa5Yi: number;
+  volMa20Yi: number;
+  volRatioToday: number; // today turnover / 20-day avg turnover
+  volRatio5v20: number; // 5-day avg turnover / 20-day avg turnover
+  vwap20: number; // 20-day volume-weighted average price anchor
+  obvDivergence: 'bull_div' | 'bear_div' | 'aligned_up' | 'aligned_down' | 'neutral';
+  obvDivergenceLabel: string;
+  volumePriceState:
+    | 'vol_up'
+    | 'shrink_up'
+    | 'vol_stall'
+    | 'vol_down'
+    | 'shrink_down'
+    | 'balanced';
+  volumePriceLabel: string;
+  volumePriceRiskScore: number; // 0 (底部承接/地量企稳) .. 100 (高位放量滞涨/顶背离)
 }
 
 export interface IndexTopBottomAnalysis {
@@ -305,6 +321,9 @@ export interface IndexTopBottomAnalysis {
     ma60: number | null;
     bollUpper: number | null;
     bollLower: number | null;
+    turnoverYi: number;
+    volMa20Yi: number | null;
+    isUp: boolean;
   }[];
   verdict: string;
 }
@@ -317,6 +336,8 @@ export interface TopBottomPayload {
   overallRiskScore: number; // 0..100 (higher = nearer top)
   recommendedTotalPositionPct: number;
   recommendedTotalPositionBand: string;
+  overallVolumeRatio: number;
+  overallVolumeLabel: string;
   summary: string;
   indices: IndexTopBottomAnalysis[];
 }
@@ -374,6 +395,7 @@ export interface DeepAnalysisReport {
   };
   sentimentConclusion: string;
   briefArticle500: string;
+  douyinSummary200?: string;
   dingtalkMarkdown: string;
   wordCount: number;
 }

@@ -54,18 +54,20 @@ function zoneTextColor(tone: PricePositionZone['tone']): string {
 function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
   const series = analysis.historySeries;
   const W = 720;
-  const H = 310;
+  const H = 376;
   const padL = 58;
   const padR = 76;
-  const padT = 22;
-  const padB = 34;
+  const padT = 18;
   const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
+  const priceH = 248;
+  const volTop = padT + priceH + 18;
+  const volH = 62;
+  const volBottom = volTop + volH;
 
   if (series.length < 2) {
     return (
-      <div className="h-[310px] flex items-center justify-center text-sm text-slate-400">
-        历史日线样本不足，暂无法绘制通道图
+      <div className="h-[340px] flex items-center justify-center text-sm text-slate-400">
+        历史日线样本不足，暂无法绘制量价通道图
       </div>
     );
   }
@@ -91,7 +93,12 @@ function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
   const spanY = maxY - minY || 1;
 
   const xOf = (i: number) => padL + (i / (series.length - 1)) * plotW;
-  const yOf = (v: number) => padT + (1 - (v - minY) / spanY) * plotH;
+  const yOf = (v: number) => padT + (1 - (v - minY) / spanY) * priceH;
+
+  // Volume/turnover scaling
+  const maxVol = Math.max(...series.map((s) => Math.max(s.turnoverYi, s.volMa20Yi ?? 0)), 1);
+  const yVol = (v: number) => volBottom - (Math.max(0, v) / (maxVol * 1.12)) * volH;
+  const barW = Math.max(2, Math.min(8, (plotW / series.length) * 0.68));
 
   // Build Bollinger shaded area
   const bbIndices = series
@@ -106,18 +113,19 @@ function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
     bbArea = `M ${upperPts.join(' L ')} L ${lowerPts.join(' L ')} Z`;
   }
 
-  const buildLine = (getter: (s: (typeof series)[number]) => number | null) => {
+  const buildLine = (getter: (s: (typeof series)[number]) => number | null, yFn: (v: number) => number) => {
     const pts: string[] = [];
     series.forEach((s, i) => {
       const v = getter(s);
-      if (v !== null) pts.push(`${pts.length === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(v).toFixed(1)}`);
+      if (v !== null) pts.push(`${pts.length === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yFn(v).toFixed(1)}`);
     });
     return pts.join(' ');
   };
 
-  const closePath = buildLine((s) => s.close);
-  const ma20Path = buildLine((s) => s.ma20);
-  const ma60Path = buildLine((s) => s.ma60);
+  const closePath = buildLine((s) => s.close, yOf);
+  const ma20Path = buildLine((s) => s.ma20, yOf);
+  const ma60Path = buildLine((s) => s.ma60, yOf);
+  const volMa20Path = buildLine((s) => s.volMa20Yi, yVol);
 
   const gridTicks = 5;
   const yTicks = Array.from({ length: gridTicks }, (_, i) => minY + (spanY * i) / (gridTicks - 1));
@@ -134,9 +142,9 @@ function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
       viewBox={`0 0 ${W} ${H}`}
       className="w-full h-auto block"
       role="img"
-      aria-label={`${analysis.name} 价格通道、均线与顶底锚点图`}
+      aria-label={`${analysis.name} 量价通道、均线、成交额与顶底锚点图`}
     >
-      {/* Horizontal grid & Y axis */}
+      {/* Horizontal grid & Y axis (Price) */}
       {yTicks.map((val, idx) => {
         const py = yOf(val);
         return (
@@ -203,6 +211,41 @@ function PriceChannelChart({ analysis }: { analysis: IndexTopBottomAnalysis }) {
         现 {analysis.lastPrice.toFixed(0)}
       </text>
 
+      {/* Volume / Turnover Sub-panel */}
+      <line x1={padL} y1={volTop - 2} x2={W - padR} y2={volTop - 2} stroke="#E2E8F0" strokeWidth="1" />
+      <text x={padL - 8} y={volTop + 10} textAnchor="end" className="font-mono fill-slate-400" fontSize="9.5">
+        {(maxVol).toFixed(0)}亿
+      </text>
+      <text x={padL - 8} y={volBottom} textAnchor="end" className="font-mono fill-slate-400" fontSize="9.5">
+        0
+      </text>
+      {series.map((s, i) => {
+        const bx = xOf(i) - barW / 2;
+        const by = yVol(s.turnoverYi);
+        const bh = Math.max(1.5, volBottom - by);
+        return (
+          <rect
+            key={s.date}
+            x={bx}
+            y={by}
+            width={barW}
+            height={bh}
+            fill={s.isUp ? '#C81E1E' : '#0E7C5A'}
+            fillOpacity="0.62"
+          />
+        );
+      })}
+      {volMa20Path && (
+        <path d={volMa20Path} fill="none" stroke="#334155" strokeWidth="1.25" strokeDasharray="3 2" />
+      )}
+      <line x1={padL} y1={volBottom} x2={W - padR} y2={volBottom} stroke="#CBD5E1" strokeWidth="1" />
+      <text x={W - padR + 6} y={volTop + 18} className="font-mono fill-slate-700 font-semibold" fontSize="10">
+        量比 {analysis.technicals.volRatioToday.toFixed(2)}
+      </text>
+      <text x={W - padR + 6} y={volTop + 34} className="fill-slate-500" fontSize="10">
+        {analysis.technicals.volumePriceLabel}
+      </text>
+
       {/* X axis date ticks */}
       {xLabelIndices.map((idx) => (
         <text
@@ -267,7 +310,7 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
 
           <div className="lg:col-span-6 space-y-1.5">
             <div className="text-xs text-slate-500">
-              {data.tradeDate} · 多因子顶底位置与仓位建议（基于 MA20/60、布林带、RSI14、MACD、ATR 与情绪）
+              {data.tradeDate} · 多因子顶底位置与仓位分析（融合 MA20/60、布林带、RSI14、MACD、ATR、量价关系与情绪）
             </div>
             <h2 className="text-lg font-semibold text-slate-900">
               建议总仓位区间：{data.recommendedTotalPositionBand}（基准 {data.recommendedTotalPositionPct}%）
@@ -277,8 +320,8 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
 
           <div className="lg:col-span-3 lg:border-l lg:border-slate-100 lg:pl-6 text-xs text-slate-500 space-y-1.5 leading-relaxed">
             <div className="font-semibold text-slate-800">使用说明</div>
-            <div>本模型输出分批买卖的量化概率锚点与仓位配比，不预测绝对最高/最低点。</div>
-            <div>建议结合成交量变化与个人风险偏好分批执行。</div>
+            <div>本模型输出分批买卖的量化概率区间与仓位配比，不预测绝对最高/最低点。</div>
+            <div className="font-medium text-slate-700">仅供参考，不提供任何建议。</div>
           </div>
         </div>
       </section>
@@ -348,7 +391,7 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
           <PriceChannelChart analysis={active} />
 
           <div className="flex flex-wrap items-center justify-between gap-3 text-[11px] text-slate-500 pt-1">
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex flex-wrap items-center gap-3.5">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-0.5 bg-[#0F172A] inline-block" /> 收盘价
               </span>
@@ -361,14 +404,17 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-3 h-2 bg-blue-500/15 inline-block border border-blue-200" /> 布林带(20,2)
               </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-2.5 h-2 bg-[#C81E1E]/65 inline-block" /> 成交额(20日均量虚线)
+              </span>
             </div>
             <span className="font-mono text-slate-400">
-              ATR(14) ≈ {active.technicals.atr14.toFixed(1)} 点
+              20日成本重心 {active.technicals.vwap20} · ATR {active.technicals.atr14.toFixed(1)}
             </span>
           </div>
 
-          {/* Key technical signal boxes */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 pt-3 border-t border-slate-100">
+          {/* Key technical & volume-price signal boxes */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 pt-3 border-t border-slate-100">
             {active.signals.map((sig) => (
               <div key={sig.name} className="p-2.5 rounded-md bg-slate-50 border border-slate-100">
                 <div className="text-[10.5px] text-slate-500 truncate">{sig.name}</div>
@@ -475,11 +521,13 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">60日分位</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">RSI(14)</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">布林%B</th>
+                <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">量比</th>
+                <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">量价关系</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">顶底分</th>
                 <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">阶段判断</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">低吸锚点</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">减仓锚点</th>
-                <th className="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">建议仓位</th>
+                <th className="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">参考仓位</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -507,6 +555,22 @@ export function TopBottomPositionView({ data }: TopBottomPositionViewProps) {
                     </td>
                     <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-600 whitespace-nowrap">
                       {(row.technicals.bollPercentB * 100).toFixed(0)}%
+                    </td>
+                    <td className="py-3 px-2 text-right font-mono tabular-nums text-slate-700 whitespace-nowrap">
+                      {row.technicals.volRatioToday.toFixed(2)}
+                    </td>
+                    <td
+                      className={`py-3 px-2 text-xs font-medium whitespace-nowrap ${
+                        row.technicals.obvDivergence === 'bull_div' || row.technicals.volumePriceState === 'shrink_down'
+                          ? 'text-[#0E7C5A]'
+                          : row.technicals.obvDivergence === 'bear_div' || row.technicals.volumePriceState === 'vol_stall'
+                            ? 'text-[#C81E1E]'
+                            : 'text-slate-600'
+                      }`}
+                    >
+                      {row.technicals.obvDivergence === 'bull_div' || row.technicals.obvDivergence === 'bear_div'
+                        ? row.technicals.obvDivergenceLabel
+                        : row.technicals.volumePriceLabel}
                     </td>
                     <td className={`py-3 px-2 text-right font-mono font-semibold tabular-nums whitespace-nowrap ${tone.text}`}>
                       {row.riskPositionScore}

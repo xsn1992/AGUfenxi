@@ -136,6 +136,155 @@ export function computeATR(bars: HistoricalBar[], period = 14): number {
   return slice.reduce((a, b) => a + b, 0) / slice.length;
 }
 
+export function computeVolumePriceMetrics(
+  bars: HistoricalBar[],
+  lastPrice: number,
+  pctChange: number,
+  pricePercentile: number
+): {
+  volMa5Yi: number;
+  volMa20Yi: number;
+  volRatioToday: number;
+  volRatio5v20: number;
+  vwap20: number;
+  obvDivergence: TopBottomTechnicals['obvDivergence'];
+  obvDivergenceLabel: string;
+  volumePriceState: TopBottomTechnicals['volumePriceState'];
+  volumePriceLabel: string;
+  volumePriceRiskScore: number;
+} {
+  // Use turnoverYi when populated, falling back to volume so unit tests with volume-only bars work too
+  const hasTurnover = bars.some((b) => b.turnoverYi > 0);
+  const vols = bars.map((b) => (hasTurnover ? Math.max(0, b.turnoverYi) : Math.max(0, b.volume)));
+  const lastVol = vols[vols.length - 1] ?? 0;
+
+  const volMa5Raw = computeSMA(vols, Math.min(5, Math.max(1, vols.length))) ?? lastVol;
+  const volMa20Raw = computeSMA(vols, Math.min(20, Math.max(1, vols.length))) ?? (volMa5Raw || 1);
+  const safeMa20 = volMa20Raw > 0 ? volMa20Raw : 1;
+
+  const volRatioToday = round(lastVol / safeMa20, 2);
+  const volRatio5v20 = round(volMa5Raw / safeMa20, 2);
+
+  // 20-day Volume-Weighted Average Price (量价成本重心)
+  const wSlice = bars.slice(-20);
+  let pvSum = 0;
+  let vSum = 0;
+  for (const b of wSlice) {
+    const w = hasTurnover ? Math.max(0, b.turnoverYi) : Math.max(0, b.volume);
+    pvSum += b.close * w;
+    vSum += w;
+  }
+  const vwap20 = vSum > 0 ? round(pvSum / vSum, 2) : round(lastPrice, 2);
+
+  // Cumulative OBV series for divergence detection (last 10 trading days vs prior)
+  const obv: number[] = [];
+  let running = 0;
+  for (let i = 0; i < bars.length; i++) {
+    if (i === 0) {
+      running = 0;
+    } else if (bars[i].close > bars[i - 1].close) {
+      running += vols[i];
+    } else if (bars[i].close < bars[i - 1].close) {
+      running -= vols[i];
+    }
+    obv.push(running);
+  }
+
+  let obvDivergence: TopBottomTechnicals['obvDivergence'] = 'neutral';
+  let obvDivergenceLabel = '量能同步';
+  let pct10 = pctChange;
+  if (bars.length >= 12) {
+    const look = Math.min(10, bars.length - 1);
+    const oldClose = bars[bars.length - 1 - look].close || lastPrice;
+    pct10 = ((lastPrice - oldClose) / oldClose) * 100;
+    const obvNow = obv[obv.length - 1];
+    const obvPrev = obv[obv.length - 1 - look];
+    const avgVolWindow = safeMa20 * look;
+    const obvDeltaNorm = avgVolWindow > 0 ? (obvNow - obvPrev) / avgVolWindow : 0;
+
+    if (pct10 <= -1.5 && obvDeltaNorm >= 0.08) {
+      obvDivergence = 'bull_div';
+      obvDivergenceLabel = '量价底背离';
+    } else if (pct10 >= 1.8 && obvDeltaNorm <= -0.08) {
+      obvDivergence = 'bear_div';
+      obvDivergenceLabel = '量价顶背离';
+    } else if (pct10 > 1.2 && obvDeltaNorm > 0.15) {
+      obvDivergence = 'aligned_up';
+      obvDivergenceLabel = '量增价涨';
+    } else if (pct10 < -1.2 && obvDeltaNorm < -0.15) {
+      obvDivergence = 'aligned_down';
+      obvDivergenceLabel = '量价齐弱';
+    }
+  }
+
+  // Classify daily volume-price state
+  let pct5 = pctChange;
+  if (bars.length >= 6) {
+    const prev5 = bars[bars.length - 6].close || lastPrice;
+    pct5 = ((lastPrice - prev5) / prev5) * 100;
+  }
+  const isHighVol = volRatioToday >= 1.2;
+  const isLowVol = volRatioToday <= 0.85;
+  const lastBar = bars[bars.length - 1];
+  const upperShadow =
+    lastBar && lastBar.high > lastBar.low
+      ? (lastBar.high - Math.max(lastBar.open, lastBar.close)) / (lastBar.high - lastBar.low)
+      : 0;
+
+  let volumePriceState: TopBottomTechnicals['volumePriceState'] = 'balanced';
+  let volumePriceLabel = '量价平稳';
+  if (pricePercentile >= 62 && isHighVol && (pctChange <= 0.35 || upperShadow >= 0.45)) {
+    volumePriceState = 'vol_stall';
+    volumePriceLabel = '放量滞涨';
+  } else if (pctChange >= 0.45 && isHighVol) {
+    volumePriceState = 'vol_up';
+    volumePriceLabel = '放量上攻';
+  } else if ((pctChange >= 0.4 || pct5 >= 1.8) && (isLowVol || volRatio5v20 <= 0.88)) {
+    volumePriceState = 'shrink_up';
+    volumePriceLabel = '缩量上攻';
+  } else if (pctChange <= -0.55 && isHighVol) {
+    volumePriceState = 'vol_down';
+    volumePriceLabel = '放量下挫';
+  } else if (pctChange <= 0.1 && (isLowVol || volRatio5v20 <= 0.88)) {
+    volumePriceState = 'shrink_down';
+    volumePriceLabel = pricePercentile <= 35 ? '地量蓄势' : '缩量回调';
+  }
+
+  // Composite volume-price risk score (0 = bottom absorption / low-vol base, 100 = top distribution / divergence)
+  let vpRisk = 50;
+  if (obvDivergence === 'bear_div') vpRisk += 22;
+  else if (obvDivergence === 'bull_div') vpRisk -= 22;
+
+  if (volumePriceState === 'vol_stall') vpRisk += 22;
+  else if (volumePriceState === 'shrink_up') vpRisk += 14;
+  else if (volumePriceState === 'vol_up') {
+    vpRisk += pricePercentile >= 72 ? 12 : -12; // low-level breakout bullish vs high-level climax
+  } else if (volumePriceState === 'shrink_down') {
+    vpRisk -= pricePercentile <= 40 ? 18 : 6;
+  } else if (volumePriceState === 'vol_down') {
+    vpRisk += pricePercentile <= 30 ? -10 : 12; // capitulation near lows vs breakdown near highs
+  }
+
+  // Distance relative to 20-day volume-weighted cost anchor
+  if (vwap20 > 0) {
+    const vwapBiasPct = ((lastPrice - vwap20) / vwap20) * 100;
+    vpRisk += clamp(vwapBiasPct * 3.2, -14, 14);
+  }
+
+  return {
+    volMa5Yi: round(volMa5Raw, 1),
+    volMa20Yi: round(volMa20Raw, 1),
+    volRatioToday,
+    volRatio5v20,
+    vwap20,
+    obvDivergence,
+    obvDivergenceLabel,
+    volumePriceState,
+    volumePriceLabel,
+    volumePriceRiskScore: Math.round(clamp(vpRisk, 5, 95)),
+  };
+}
+
 export function classifyTopBottomStage(riskScore: number): {
   stage: TopBottomStage;
   label: string;
@@ -285,6 +434,17 @@ export function analyzeIndexTopBottom(
   const span = rangeHigh - rangeLow;
   const pricePercentile = span > 0 ? round(clamp(((index.lastPrice - rangeLow) / span) * 100, 0, 100), 1) : 50;
 
+  const barsWithLive = bars.map((b, i) =>
+    i === bars.length - 1
+      ? {
+          ...b,
+          close: index.lastPrice,
+          turnoverYi: index.turnoverYi > 0 ? index.turnoverYi : b.turnoverYi,
+        }
+      : b
+  );
+  const vp = computeVolumePriceMetrics(barsWithLive, index.lastPrice, index.pctChange, pricePercentile);
+
   const technicals: TopBottomTechnicals = {
     barsUsed: bars.length,
     ma5,
@@ -307,14 +467,25 @@ export function analyzeIndexTopBottom(
     rangeLow,
     rangeHigh,
     pricePercentile,
+    volMa5Yi: vp.volMa5Yi,
+    volMa20Yi: vp.volMa20Yi,
+    volRatioToday: vp.volRatioToday,
+    volRatio5v20: vp.volRatio5v20,
+    vwap20: vp.vwap20,
+    obvDivergence: vp.obvDivergence,
+    obvDivergenceLabel: vp.obvDivergenceLabel,
+    volumePriceState: vp.volumePriceState,
+    volumePriceLabel: vp.volumePriceLabel,
+    volumePriceRiskScore: vp.volumePriceRiskScore,
   };
 
-  // Weighted Risk-Position Score (0 = Extreme Bottom, 100 = Extreme Top)
-  const pctComponent = pricePercentile; // 25%
+  // Weighted Risk-Position Score (0 = Extreme Bottom, 100 = Extreme Top) — fused with Volume-Price (15%)
+  const pctComponent = pricePercentile; // 20%
   const biasRef = bias60Pct !== null ? bias20Pct * 0.55 + bias60Pct * 0.45 : bias20Pct;
-  const biasComponent = clamp(50 + biasRef * 6.5, 0, 100); // 20%
-  const rsiComponent = clamp((rsi14 - 20) * (100 / 60), 0, 100); // 20% (RSI 20->0, 50->50, 80->100)
-  const bollComponent = clamp(bb.percentB * 100, 0, 100); // 15%
+  const biasComponent = clamp(50 + biasRef * 6.5, 0, 100); // 18%
+  const rsiComponent = clamp((rsi14 - 20) * (100 / 60), 0, 100); // 18% (RSI 20->0, 50->50, 80->100)
+  const bollComponent = clamp(bb.percentB * 100, 0, 100); // 12%
+  const vpComponent = vp.volumePriceRiskScore; // 15% (量价共振/背离与VWAP重心)
   const macdComponent =
     macd.signal === 'golden_turn'
       ? 38
@@ -322,17 +493,18 @@ export function analyzeIndexTopBottom(
         ? 68
         : macd.signal === 'bull_expand'
           ? 60
-          : 36; // 10%
-  const sentimentComponent = clamp(marketSentimentScore, 0, 100); // 10%
+          : 36; // 9%
+  const sentimentComponent = clamp(marketSentimentScore, 0, 100); // 8%
 
   const riskPositionScore = Math.round(
     clamp(
-      pctComponent * 0.25 +
-        biasComponent * 0.2 +
-        rsiComponent * 0.2 +
-        bollComponent * 0.15 +
-        macdComponent * 0.1 +
-        sentimentComponent * 0.1,
+      pctComponent * 0.2 +
+        biasComponent * 0.18 +
+        rsiComponent * 0.18 +
+        bollComponent * 0.12 +
+        vpComponent * 0.15 +
+        macdComponent * 0.09 +
+        sentimentComponent * 0.08,
       5,
       96
     )
@@ -370,18 +542,31 @@ export function analyzeIndexTopBottom(
     {
       name: 'MACD 动量',
       reading: macd.signalLabel,
-      bias: macd.signal === 'golden_turn' || macd.hist > 0 && macd.dif < 0 ? 'bottom' : macd.signal === 'death_turn' ? 'top' : 'neutral',
+      bias: macd.signal === 'golden_turn' || (macd.hist > 0 && macd.dif < 0) ? 'bottom' : macd.signal === 'death_turn' ? 'top' : 'neutral',
+    },
+    {
+      name: `量价（量比${vp.volRatioToday.toFixed(2)}）`,
+      reading: vp.obvDivergence === 'bull_div' || vp.obvDivergence === 'bear_div' ? vp.obvDivergenceLabel : vp.volumePriceLabel,
+      bias:
+        vp.obvDivergence === 'bull_div' || vp.volumePriceState === 'shrink_down'
+          ? 'bottom'
+          : vp.obvDivergence === 'bear_div' || vp.volumePriceState === 'vol_stall' || vp.volumePriceState === 'shrink_up'
+            ? 'top'
+            : 'neutral',
     },
   ];
 
   // Build chart series (last 60 bars max for clean rendering)
-  const chartSlice = bars.slice(-60);
+  const chartSlice = barsWithLive.slice(-60);
   const startIdx = Math.max(0, closes.length - chartSlice.length);
+  const turnoverSeries = barsWithLive.map((b) => Math.max(0, b.turnoverYi));
   const historySeries = chartSlice.map((b, i) => {
     const absEnd = startIdx + i + 1;
     const prefix = closes.slice(0, absEnd);
+    const vPrefix = turnoverSeries.slice(0, absEnd);
     const s20 = computeSMA(prefix, 20);
     const s60 = computeSMA(prefix, 60);
+    const vMa20 = computeSMA(vPrefix, 20);
     let upper: number | null = null;
     let lower: number | null = null;
     if (prefix.length >= 20) {
@@ -389,17 +574,22 @@ export function analyzeIndexTopBottom(
       upper = round(bbi.upper, 2);
       lower = round(bbi.lower, 2);
     }
+    const closeVal = i === chartSlice.length - 1 ? index.lastPrice : b.close;
+    const prevClose = i > 0 ? chartSlice[i - 1].close : b.open;
     return {
       date: b.date,
-      close: i === chartSlice.length - 1 ? index.lastPrice : b.close,
+      close: closeVal,
       ma20: s20 !== null ? round(s20, 2) : null,
       ma60: s60 !== null ? round(s60, 2) : null,
       bollUpper: upper,
       bollLower: lower,
+      turnoverYi: round(Math.max(0, b.turnoverYi), 1),
+      volMa20Yi: vMa20 !== null ? round(vMa20, 1) : null,
+      isUp: closeVal >= prevClose,
     };
   });
 
-  const verdict = `${index.name}当前处于「${stageLabel}」（顶底风险分 ${riskPositionScore}/100，性价比 ${opportunityScore}/100），参考仓位 ${suggestedPositionBand}。下方低吸锚点 ${bottomAnchor}、上方减仓锚点 ${topAnchor}。`;
+  const verdict = `${index.name}当前处于「${stageLabel}」（顶底风险分 ${riskPositionScore}/100，性价比 ${opportunityScore}/100），参考仓位 ${suggestedPositionBand}。量价呈「${vp.volumePriceLabel}」（量比 ${vp.volRatioToday.toFixed(2)}，${vp.obvDivergenceLabel}，20日成本重心 ${vp.vwap20}）。下方低吸锚点 ${bottomAnchor}、上方减仓锚点 ${topAnchor}。`;
 
   return {
     thscode: index.thscode,
@@ -439,9 +629,20 @@ export function buildTopBottomPayload(
     Math.round(clamp(92 - avgRisk * 0.78, 10, 90) / 5) * 5;
   const recommendedTotalPositionBand = formatBand(recommendedTotalPositionPct);
 
+  const avgVolRatio =
+    analyses.length > 0
+      ? round(analyses.reduce((acc, a) => acc + a.technicals.volRatioToday, 0) / analyses.length, 2)
+      : 1;
+  const overallVolumeLabel =
+    avgVolRatio >= 1.25
+      ? '整体放量'
+      : avgVolRatio <= 0.85
+        ? '整体缩量'
+        : '量能平稳';
+
   const summary = sh
-    ? `八大指数平均顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议整体参考仓位 ${recommendedTotalPositionBand}。上证指数现价 ${sh.lastPrice.toFixed(2)}，下方分批低吸区 ${sh.bottomAnchor} 以下，上方分批减仓区 ${sh.topAnchor} 以上。`
-    : `综合顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议参考仓位 ${recommendedTotalPositionBand}。`;
+    ? `八大指数平均顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议整体参考仓位 ${recommendedTotalPositionBand}；全市场均量比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。上证指数现价 ${sh.lastPrice.toFixed(2)}（${sh.technicals.volumePriceLabel}/${sh.technicals.obvDivergenceLabel}，20日成本重心 ${sh.technicals.vwap20}），下方分批低吸区 ${sh.bottomAnchor} 以下，上方分批减仓区 ${sh.topAnchor} 以上。`
+    : `综合顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议参考仓位 ${recommendedTotalPositionBand}；量能比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。`;
 
   return {
     tradeDate,
@@ -451,6 +652,8 @@ export function buildTopBottomPayload(
     overallRiskScore: avgRisk,
     recommendedTotalPositionPct,
     recommendedTotalPositionBand,
+    overallVolumeRatio: avgVolRatio,
+    overallVolumeLabel,
     summary,
     indices: analyses,
   };

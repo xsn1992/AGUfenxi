@@ -34,6 +34,8 @@ function makeRecentCurve(endClose: number, pctToday: number, drift: number[]): H
     const o = idx > 0 ? closes[idx - 1] : c;
     const h = +(Math.max(c, o) * 1.0055).toFixed(2);
     const l = +(Math.min(c, o) * 0.9945).toFixed(2);
+    const move = Math.abs((c - o) / (o || 1)) * 100;
+    const turnover = Math.round(4200 + move * 460 + ((idx * 37) % 11) * 140);
     return {
       date,
       dateMs: new Date(`${date}T07:00:00Z`).getTime(),
@@ -41,8 +43,8 @@ function makeRecentCurve(endClose: number, pctToday: number, drift: number[]): H
       high: h,
       low: l,
       close: c,
-      volume: 10000000000,
-      turnoverYi: 4800 + (idx % 5) * 210,
+      volume: Math.round(turnover * 2100000),
+      turnoverYi: turnover,
     };
   });
 }

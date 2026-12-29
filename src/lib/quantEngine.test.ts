@@ -2,11 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   aggregateAnomalyKeywords,
+  buildBriefArticle500,
+  buildDingTalkMarkdown,
+  buildDouyinSummary200,
   buildTomorrowForecast,
   classifySentiment,
   computeIntradayPosition,
   getBeijingParts,
   getNextBeijingSchedule,
+  sanitizeDouyinCopy,
   scoreConcepts,
   scoreIndexSentiment,
   scoreMarketSentiment,
@@ -14,6 +18,8 @@ import {
   summarizeLimitBreaks,
   validateDingTalkWebhook,
 } from './quantEngine';
+import { buildMarketOverview } from '../../server/fuyaoClient';
+import { buildSeedMarketInput } from '../../server/seedSnapshot';
 import type { IndexRaw, LimitLadderDay, MarketLimitStats, SectorRaw } from '../types/market';
 
 const sampleStats: MarketLimitStats = {
@@ -180,4 +186,25 @@ test('aggregateAnomalyKeywords and scoreConcepts rank active concepts cleanly', 
   assert.equal(ranked[0].name, '算力租赁');
   assert.equal(ranked[0].limitUpMatches, 1);
   assert.ok(ranked[0].score > ranked[1].score);
+});
+
+test('generated brief article and DingTalk markdown include exact disclaimer and Douyin summary', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const article = buildBriefArticle500(payload);
+  const dy = buildDouyinSummary200(payload);
+  const md = buildDingTalkMarkdown('测试收评', payload, article, dy);
+  assert.ok(article.includes('仅供参考，不提供任何建议'));
+  assert.ok(md.includes('仅供参考，不提供任何建议'));
+  assert.ok(md.includes('抖音宣发精简版'));
+  assert.ok(Array.from(dy).length <= 200);
+  assert.ok(dy.includes('仅供参考，不提供任何建议'));
+  assert.ok(!/荐股|私信|加群|抄底|逃顶|必涨|稳赚|买入|卖出|000001\.SH/.test(dy));
+});
+
+test('sanitizeDouyinCopy removes banned Douyin terms, stock codes, and caps at 200 chars', () => {
+  const dirty = '荐股老师私信加群微信VX必涨稳赚抄底买入000001.SH 600519，' + '市场数据观察'.repeat(40);
+  const clean = sanitizeDouyinCopy(dirty);
+  assert.ok(Array.from(clean).length <= 200);
+  assert.ok(clean.includes('仅供参考，不提供任何建议'));
+  assert.ok(!/荐股|老师|私信|加群|微信|VX|必涨|稳赚|抄底|买入|000001\.SH|600519/.test(clean));
 });

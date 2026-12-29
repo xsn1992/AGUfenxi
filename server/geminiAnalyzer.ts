@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type { DeepAnalysisReport, MarketOverviewPayload } from '../src/types/market';
-import { buildDingTalkMarkdown } from '../src/lib/quantEngine';
+import { buildDingTalkMarkdown, buildDouyinSummary200, sanitizeDouyinCopy } from '../src/lib/quantEngine';
 
 function getGeminiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
@@ -87,6 +87,8 @@ export async function generateGeminiDeepReport(
     topBottom: {
       overallStageLabel: payload.topBottom.overallStageLabel,
       overallRiskScore: payload.topBottom.overallRiskScore,
+      overallVolumeRatio: payload.topBottom.overallVolumeRatio,
+      overallVolumeLabel: payload.topBottom.overallVolumeLabel,
       recommendedTotalPositionBand: payload.topBottom.recommendedTotalPositionBand,
       indices: payload.topBottom.indices.map((a) => ({
         name: a.name,
@@ -97,6 +99,10 @@ export async function generateGeminiDeepReport(
         topAnchor: a.topAnchor,
         rsi14: a.technicals.rsi14,
         pricePercentile: a.technicals.pricePercentile,
+        volRatioToday: a.technicals.volRatioToday,
+        volumePriceLabel: a.technicals.volumePriceLabel,
+        obvDivergenceLabel: a.technicals.obvDivergenceLabel,
+        vwap20: a.technicals.vwap20,
       })),
     },
   };
@@ -151,7 +157,11 @@ export async function generateGeminiDeepReport(
       sentimentConclusion: { type: 'string', description: '综合情绪及是否冰点/过热的定性研判' },
       briefArticle500: {
         type: 'string',
-        description: '一篇精炼的约500字（450-560字）中文A股收盘分析文章，结构清晰（盘面总览、情绪定位、主线板块与个股、明日预测与操作策略），适合直接推送至钉钉群。末尾注明仅供参考。',
+        description: '一篇精炼的约500字（450-560字）中文A股收盘分析文章，结构清晰（盘面总览、情绪定位、主线板块与个股、明日预测与操作策略），适合直接推送至钉钉群。末尾注明“仅供参考，不提供任何建议”。',
+      },
+      douyinSummary200: {
+        type: 'string',
+        description: '用于抖音图文/口播宣发的合规精简总结，严格控制在140-185字以内（不超过200字）。只做客观盘面数据与情绪/量能/行业观察，严禁出现任何个股名称、股票代码、买卖建议、仓位指令、抄底逃顶、必涨稳赚、荐股、私信加群或导流词汇。末尾必须以“仅供参考，不提供任何建议。”结尾。',
       },
     },
     required: [
@@ -168,6 +178,7 @@ export async function generateGeminiDeepReport(
       'keyLevels',
       'sentimentConclusion',
       'briefArticle500',
+      'douyinSummary200',
     ],
   };
 
@@ -206,10 +217,17 @@ export async function generateGeminiDeepReport(
     keyLevels: string[];
     sentimentConclusion: string;
     briefArticle500: string;
+    douyinSummary200?: string;
   };
 
   const id = `rpt-${payload.tradeDate}-ai-${Date.now()}`;
-  const article = parsed.briefArticle500.trim();
+  const rawArticle = parsed.briefArticle500.trim();
+  const article = rawArticle.includes('仅供参考，不提供任何建议')
+    ? rawArticle
+    : `${rawArticle}\n\n（仅供参考，不提供任何建议。）`;
+  const douyinSummary = parsed.douyinSummary200?.trim()
+    ? sanitizeDouyinCopy(parsed.douyinSummary200)
+    : buildDouyinSummary200(payload);
 
   return {
     id,
@@ -234,7 +252,8 @@ export async function generateGeminiDeepReport(
     },
     sentimentConclusion: parsed.sentimentConclusion,
     briefArticle500: article,
-    dingtalkMarkdown: buildDingTalkMarkdown(parsed.headline, payload, article),
+    douyinSummary200: douyinSummary,
+    dingtalkMarkdown: buildDingTalkMarkdown(parsed.headline, payload, article, douyinSummary),
     wordCount: article.replace(/\s+/g, '').length,
   };
 }

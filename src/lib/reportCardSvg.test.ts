@@ -32,6 +32,7 @@ test('buildOverviewCardSvg renders complete valid SVG without NaN', () => {
   assert.ok(svg.includes('</svg>'));
   assert.ok(svg.includes('收评'));
   assert.ok(svg.includes('上证指数'));
+  assert.ok(svg.includes('仅供参考，不提供任何建议'));
   assert.ok(!svg.includes('NaN'));
 });
 
@@ -43,6 +44,7 @@ test('buildSentimentCardSvg renders 5-factor breakdown, ladder, and scenarios wi
   assert.ok(svg.includes('指数趋势'));
   assert.ok(svg.includes('连板天梯'));
   assert.ok(svg.includes('高开强攻'));
+  assert.ok(svg.includes('仅供参考，不提供任何建议'));
   assert.ok(!svg.includes('NaN'));
 });
 
@@ -53,6 +55,7 @@ test('buildSectorsCardSvg renders 5-factor sector rankings with masked stock nam
   assert.ok(svg.includes('行业板块五维量化评分'));
   assert.ok(svg.includes('弱势回避板块'));
   assert.ok(svg.includes('**'));
+  assert.ok(svg.includes('仅供参考，不提供任何建议'));
   assert.ok(!svg.includes('NaN'));
 });
 
@@ -64,6 +67,7 @@ test('buildConceptsCardSvg renders concepts, limit breaks, and anomaly keywords 
   assert.ok(svg.includes('炸板池明细与“大面率”预警'));
   assert.ok(svg.includes('今日个股异动催化热词 TOP 6'));
   assert.ok(svg.includes('**'));
+  assert.ok(svg.includes('仅供参考，不提供任何建议'));
   assert.ok(!svg.includes('NaN'));
 });
 
@@ -73,7 +77,9 @@ test('buildPositionsCardSvg renders price channel, 5-zone position ladder, and 8
   assert.ok(svg.startsWith('<?xml version="1.0"'));
   assert.ok(svg.includes('顶底量化定位与阶梯仓位分布'));
   assert.ok(svg.includes('点位阶梯仓位分布图'));
-  assert.ok(svg.includes('八大核心指数顶底位置与建议仓位总览'));
+  assert.ok(svg.includes('八大核心指数顶底位置与量价总览'));
+  assert.ok(svg.includes('量比'));
+  assert.ok(svg.includes('仅供参考，不提供任何建议'));
   assert.ok(!svg.includes('NaN'));
 });
 

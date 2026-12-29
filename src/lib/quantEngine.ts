@@ -737,13 +737,75 @@ export function buildBriefArticle500(payload: MarketOverviewPayload): string {
     `情绪面方面，综合情绪评分${payload.marketSentiment.score}分，处于「${payload.marketSentiment.label}」区间。全市场涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家、炸板${payload.limitStats.limitBreakCount}家（平均回落${payload.limitBreakSummary.avgDrawdownPct.toFixed(1)}%，状态「${payload.limitBreakSummary.riskLabel}」），封板率${(payload.limitStats.sealRate * 100).toFixed(1)}%，连板最高高度${payload.marketSentiment.maxBoardHeight}板。`,
     `行业主线居前为：${top3.map((s) => `${s.name}(${s.score}分/${s.pctChange >= 0 ? '+' : ''}${s.pctChange.toFixed(2)}%)`).join('、')}；概念题材热度居前为：${payload.concepts.slice(0, 3).map((c) => `${c.name}(${c.limitUpMatches}板)`).join('、') || '主线轮动'}；弱势回避方向集中在${bottom2.map((s) => `${s.name}(${s.score}分/${s.pctChange.toFixed(2)}%)`).join('、')}。个股关注锚点：${focusStockNames || '前排连板与机构净买核心'}。`,
     `明日展望：模型判断倾向「${payload.forecast.overallBias}」，建议总仓位控制在${payload.forecast.recommendedPositionPct}。操作上聚焦主线分歧低吸，严控高位后排追涨，上证核心支撑${payload.forecast.keyLevels[0]?.support ?? '-'}、阻力${payload.forecast.keyLevels[0]?.resistance ?? '-'}。若早盘高标溢价良好且跌停收敛，可适度积极试错；反之继续以防守为主。`,
-    `（量化模型自动生成，仅供参考，不构成投资建议。）`,
+    `（量化模型自动生成，仅供参考，不提供任何建议。）`,
   ];
 
   return lines.join('\n\n');
 }
 
-export function buildDingTalkMarkdown(title: string, payload: MarketOverviewPayload, article: string): string {
+const DOUYIN_BANNED_TERMS: [RegExp, string][] = [
+  [/荐股|诊股|带单|跟单|喊单|老师|私信|加群|进群|微信|VX|vx|QQ|公众号|直播间|领资料|领福利|免费领/gi, ''],
+  [/必涨|必买|稳赚|稳赢|躺赢|翻倍|暴涨|暴跌|绝对底|绝对顶|抄底|逃顶|上车|下车/gi, '波动'],
+  [/推荐|建议买入|建议卖出|建议加仓|建议减仓|建议重仓|建议空仓|重仓|满仓|空仓|加仓|减仓|低吸|高抛|止盈|止损|买入|卖出|目标价|龙头股/gi, '观察'],
+  [/\b\d{6}\.(?:SH|SZ|BJ)\b/gi, ''],
+];
+
+export function sanitizeDouyinCopy(raw: string): string {
+  const disclaimer = '仅供参考，不提供任何建议。';
+  let text = String(raw ?? '').replace(/\s+/g, ' ').trim();
+  for (const [pattern, replacement] of DOUYIN_BANNED_TERMS) {
+    text = text.replace(pattern, replacement);
+  }
+  // Remove standalone 6-digit stock codes that could trigger stock-picking filters
+  text = text.replace(/(?<!\d)\d{6}(?!\d)/g, '');
+  // Clean leftover punctuation duplicates
+  text = text.replace(/[，,、；;]{2,}/g, '，').replace(/\s{2,}/g, ' ').trim();
+  // Ensure disclaimer exists exactly once at the end
+  text = text.replace(/（?仅供参考[，,]不(?:提供|构成)任何(?:投资)?建议。?）?/g, '').trim();
+  const suffix = ` ${disclaimer}`;
+  const maxBodyLen = Math.max(20, 200 - Array.from(suffix).length);
+  const chars = Array.from(text);
+  if (chars.length > maxBodyLen) {
+    text = chars.slice(0, maxBodyLen - 1).join('').replace(/[，,、；;：:\s]+$/, '') + '。';
+  } else if (text && !/[。！!？?]$/.test(text)) {
+    text += '。';
+  }
+  return `${text}${suffix}`.trim();
+}
+
+export function buildDouyinSummary200(payload: MarketOverviewPayload): string {
+  const datePart = payload.tradeDate.slice(5).replace('-', '月') + '日';
+  const sh = payload.indices.find((i) => i.thscode === '000001.SH');
+  const cyb = payload.indices.find((i) => i.thscode === '399006.SZ');
+  const shPct = sh ? `${sh.pctChange >= 0 ? '+' : ''}${sh.pctChange.toFixed(2)}%` : '0.00%';
+  const cybPct = cyb ? `${cyb.pctChange >= 0 ? '+' : ''}${cyb.pctChange.toFixed(2)}%` : '0.00%';
+  const turnoverWanYi = (payload.totalTurnoverYi / 10000).toFixed(2);
+  const top2 = payload.sectors
+    .slice(0, 2)
+    .map((s) => s.name)
+    .join('、');
+  const volNote = payload.topBottom?.overallVolumeRatio
+    ? `量比${payload.topBottom.overallVolumeRatio.toFixed(2)}（${payload.topBottom.overallVolumeLabel}）`
+    : '量能变化平稳';
+
+  const raw = [
+    `【${datePart}市场数据复盘】`,
+    `今日主要指数呈现结构分化，上证收${sh?.lastPrice.toFixed(2) ?? '-'}点（${shPct}），创业板${cybPct}，合计成交约${turnoverWanYi}万亿，${volNote}。`,
+    `盘面数据看，涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家，市场情绪温度${payload.marketSentiment.score}分（${payload.marketSentiment.label}）。`,
+    top2 ? `${top2}等行业相对活跃，板块间轮动明显。` : `各行业间轮动特征明显。`,
+    `波动行情注重理性跟踪数据变化。`,
+  ].join('');
+
+  return sanitizeDouyinCopy(raw);
+}
+
+export function buildDingTalkMarkdown(
+  title: string,
+  payload: MarketOverviewPayload,
+  article: string,
+  douyinSummary?: string
+): string {
+  const dyText = sanitizeDouyinCopy(douyinSummary || buildDouyinSummary200(payload));
   const top3 = payload.sectors.slice(0, 3);
   const weak2 = payload.sectors.slice(-2);
   const topConcepts = payload.concepts.slice(0, 3);
@@ -773,14 +835,21 @@ export function buildDingTalkMarkdown(title: string, payload: MarketOverviewPayl
     '#### 精炼复盘（约500字）',
     article,
     '',
+    '#### 抖音宣发精简版（≤200字 · 合规版）',
+    `> ${dyText}`,
+    '',
     `#### 明日策略锚点`,
     `- **研判倾向**：${payload.forecast.overallBias} ｜ **建议仓位**：${payload.forecast.recommendedPositionPct}`,
+    `- **量价环境**：量比 ${payload.topBottom?.overallVolumeRatio?.toFixed(2) ?? '-'}（${payload.topBottom?.overallVolumeLabel ?? '平稳'}）`,
     `- **触发条件**：${payload.forecast.scenarios[0]?.name}(${payload.forecast.scenarios[0]?.probability}%) / ${payload.forecast.scenarios[1]?.name}(${payload.forecast.scenarios[1]?.probability}%) / ${payload.forecast.scenarios[2]?.name}(${payload.forecast.scenarios[2]?.probability}%)`,
+    '',
+    '> 仅供参考，不提供任何建议。',
   ].join('\n');
 }
 
 export function buildDefaultAnalysisReport(payload: MarketOverviewPayload): DeepAnalysisReport {
   const article = buildBriefArticle500(payload);
+  const douyinSummary = buildDouyinSummary200(payload);
   const top5 = payload.sectors.slice(0, 5);
   const bottom3 = payload.sectors.slice(-3);
   const title = `${payload.tradeDate} A股收评 · ${payload.marketSentiment.label}`;
@@ -823,7 +892,8 @@ export function buildDefaultAnalysisReport(payload: MarketOverviewPayload): Deep
     },
     sentimentConclusion: `${payload.marketSentiment.score}分 · ${payload.marketSentiment.label}。${payload.marketSentiment.advice}`,
     briefArticle500: article,
-    dingtalkMarkdown: buildDingTalkMarkdown(title, payload, article),
+    douyinSummary200: douyinSummary,
+    dingtalkMarkdown: buildDingTalkMarkdown(title, payload, article, douyinSummary),
     wordCount: article.replace(/\s+/g, '').length,
   };
 }
