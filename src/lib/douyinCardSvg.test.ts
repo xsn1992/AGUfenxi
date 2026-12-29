@@ -1,0 +1,56 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  buildDouyinConceptsSvg,
+  buildDouyinOverviewSvg,
+  buildDouyinPositionsSvg,
+  buildDouyinSectorsSvg,
+  buildDouyinSentimentSvg,
+  checkDouyinSvgCompliance,
+  sanitizeDouyinText,
+} from './douyinCardSvg';
+import { buildMarketOverview } from '../../server/fuyaoClient';
+import { buildSeedMarketInput } from '../../server/seedSnapshot';
+
+const HEADER_COPYRIGHT = '版权所有，禁止转载，分析源于：深度思考';
+const HEADER_SOURCE = '数据来源：同花顺';
+const FOOTER_TEXT = 'A股收盘分析系统引擎，仅供参考，不提供任何建议';
+
+test('sanitizeDouyinText rewrites risky finance terms into neutral reader-friendly Chinese', () => {
+  const raw = '建议总仓位40%-50%，偏多试错，注意弱势回避，关注个股长进**(300001)，大面率上升，量化评估阻力位3600。';
+  const safe = sanitizeDouyinText(raw);
+  assert.ok(!safe.includes('仓位'));
+  assert.ok(!safe.includes('试错'));
+  assert.ok(!safe.includes('回避'));
+  assert.ok(!safe.includes('个股'));
+  assert.ok(!safe.includes('大面'));
+  assert.ok(!safe.includes('量化'));
+  assert.ok(!safe.includes('300001'));
+  assert.ok(!safe.includes('**'));
+  assert.ok(safe.includes('上沿参考'));
+});
+
+test('all 5 Douyin 3:4 vertical SVG cards satisfy full content parity, branding, and OCR compliance', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const cards = [
+    { name: 'overview', svg: buildDouyinOverviewSvg(payload), mustInclude: ['八大核心指数', '连板最高高度', '封板率'] },
+    { name: 'sentiment', svg: buildDouyinSentimentSvg(payload), mustInclude: ['五维情绪温度拆解', '连板梯队', '情景推演'] },
+    { name: 'sectors', svg: buildDouyinSectorsSvg(payload), mustInclude: ['TOP 10', '走弱观察行业', '资金净额'] },
+    { name: 'concepts', svg: buildDouyinConceptsSvg(payload), mustInclude: ['热点概念题材', '炸板分歧回落统计', '异动催化热词'] },
+    { name: 'positions', svg: buildDouyinPositionsSvg(payload), mustInclude: ['60 日量价通道', '五档点位温度分布', '量比', '20日成本重心'] },
+  ];
+
+  for (const card of cards) {
+    assert.ok(card.svg.startsWith('<?xml version="1.0"'), `${card.name} XML header`);
+    assert.ok(card.svg.includes('viewBox="0 0 1080 1440"'), `${card.name} must be 3:4 (1080x1440)`);
+    assert.ok(card.svg.includes(HEADER_COPYRIGHT), `${card.name} copyright`);
+    assert.ok(card.svg.includes(HEADER_SOURCE), `${card.name} source`);
+    assert.ok(card.svg.includes(FOOTER_TEXT), `${card.name} footer`);
+    assert.ok(!card.svg.includes('NaN'), `${card.name} must not contain NaN`);
+    for (const phrase of card.mustInclude) {
+      assert.ok(card.svg.includes(phrase), `${card.name} must retain full content: ${phrase}`);
+    }
+    const violations = checkDouyinSvgCompliance(card.svg);
+    assert.deepEqual(violations, [], `${card.name} has Douyin OCR violations: ${violations.join(', ')}`);
+  }
+});

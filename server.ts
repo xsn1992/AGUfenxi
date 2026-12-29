@@ -7,7 +7,12 @@ import { createServer as createViteServer } from 'vite';
 import { getMarketOverview } from './server/fuyaoClient';
 import { generateGeminiDeepReport } from './server/geminiAnalyzer';
 import { sendDingTalkMarkdown } from './server/dingtalk';
-import { renderAllReportCharts, renderChartPng, type ChartKind } from './server/chartRenderer';
+import {
+  renderAllReportCharts,
+  renderChartPng,
+  renderDouyinChartPng,
+  type ChartKind,
+} from './server/chartRenderer';
 import {
   appendPushLog,
   getEffectiveDingTalkCredentials,
@@ -30,6 +35,7 @@ import {
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from './src/lib/reportCardSvg';
+import { buildDouyinCardSvg, type DouyinChartKind } from './src/lib/douyinCardSvg';
 
 const PORT = 3000;
 
@@ -183,6 +189,54 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : '获取行情数据失败',
+      });
+    }
+  });
+
+  // GET /api/charts/douyin/:kind/:tradeDate.(png|svg) — 3:4 Douyin-compliant vertical cards
+  app.get('/api/charts/douyin/:kind/:file', async (req, res) => {
+    try {
+      const kind = req.params.kind as DouyinChartKind;
+      const file = req.params.file;
+      if (
+        kind !== 'overview' &&
+        kind !== 'sentiment' &&
+        kind !== 'sectors' &&
+        kind !== 'concepts' &&
+        kind !== 'positions'
+      ) {
+        res.status(404).json({ error: '无效的抖音图表类型' });
+        return;
+      }
+      const match = file.match(/^(\d{4}-\d{2}-\d{2})\.(png|svg)$/);
+      if (!match) {
+        res.status(400).json({ error: '无效的图表文件名' });
+        return;
+      }
+      const [, tradeDate, ext] = match;
+      const overview = await getMarketOverview(false);
+
+      if (ext === 'svg') {
+        const svg = buildDouyinCardSvg(kind, overview);
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.send(svg);
+        return;
+      }
+
+      const { buffer } = await renderDouyinChartPng(kind, overview, req.query.refresh === '1');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="douyin-${kind}-${tradeDate}.png"`
+        );
+      }
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '生成抖音竖版图表失败',
       });
     }
   });

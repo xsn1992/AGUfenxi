@@ -9,6 +9,7 @@ import {
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from '../src/lib/reportCardSvg';
+import { buildDouyinCardSvg, type DouyinChartKind } from '../src/lib/douyinCardSvg';
 
 export type ChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions';
 
@@ -155,4 +156,68 @@ export async function renderBothReportCharts(
   positionsPath: string;
 }> {
   return renderAllReportCharts(payload, forceRegenerate);
+}
+
+export function getDouyinChartFilePath(kind: DouyinChartKind, tradeDate: string): string {
+  if (
+    kind !== 'overview' &&
+    kind !== 'sentiment' &&
+    kind !== 'sectors' &&
+    kind !== 'concepts' &&
+    kind !== 'positions'
+  ) {
+    throw new Error('无效的图表类型');
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate)) {
+    throw new Error('无效的交易日期格式');
+  }
+  const resolved = path.resolve(CHARTS_DIR, `douyin-${kind}-${tradeDate}.png`);
+  if (!resolved.startsWith(CHARTS_DIR + path.sep)) {
+    throw new Error('非法文件路径');
+  }
+  return resolved;
+}
+
+export async function renderDouyinChartPng(
+  kind: DouyinChartKind,
+  payload: MarketOverviewPayload,
+  forceRegenerate = false
+): Promise<{ filePath: string; buffer: Buffer }> {
+  const filePath = getDouyinChartFilePath(kind, payload.tradeDate);
+  if (!forceRegenerate && fs.existsSync(filePath)) {
+    return { filePath, buffer: fs.readFileSync(filePath) };
+  }
+
+  const svg = buildDouyinCardSvg(kind, payload);
+  const cjkFont = await ensureCjkFont();
+  const fontFiles = [
+    ...(cjkFont ? [cjkFont] : []),
+    ...FALLBACK_SYSTEM_FONTS.filter((f) => fs.existsSync(f)),
+  ];
+
+  // 1080x1440 (3:4) rendered at 2x width = 2160x2880 crisp Retina PNG for Douyin
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: 'width', value: 2160 },
+    font: {
+      fontFiles,
+      loadSystemFonts: !cjkFont,
+      defaultFontFamily: cjkFont ? 'Noto Sans SC' : 'sans-serif',
+    },
+  });
+
+  const pngBuffer = Buffer.from(resvg.render().asPng());
+  fs.mkdirSync(CHARTS_DIR, { recursive: true });
+  fs.writeFileSync(filePath, pngBuffer);
+  return { filePath, buffer: pngBuffer };
+}
+
+export async function renderAllDouyinCharts(
+  payload: MarketOverviewPayload,
+  forceRegenerate = true
+): Promise<Array<{ kind: DouyinChartKind; filePath: string }>> {
+  const kinds: DouyinChartKind[] = ['overview', 'sentiment', 'sectors', 'concepts', 'positions'];
+  const results = await Promise.all(
+    kinds.map((k) => renderDouyinChartPng(k, payload, forceRegenerate))
+  );
+  return kinds.map((kind, i) => ({ kind, filePath: results[i].filePath }));
 }
