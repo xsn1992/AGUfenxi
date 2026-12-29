@@ -151,9 +151,9 @@ async function main() {
   const localCharts = [
     { label: '收盘总览', filePath: overviewPath, remoteFile: 'latest-overview.png' },
     { label: '情绪拆解与近8日连板天梯', filePath: sentimentPath, remoteFile: 'latest-sentiment.png' },
-    { label: '行业板块五维量化评分', filePath: sectorsPath, remoteFile: 'latest-sectors.png' },
+    { label: '行业板块五维评分', filePath: sectorsPath, remoteFile: 'latest-sectors.png' },
     { label: '概念题材热度与炸板监控', filePath: conceptsPath, remoteFile: 'latest-concepts.png' },
-    { label: '顶底量化定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
+    { label: '顶底定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
   ];
 
   const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';

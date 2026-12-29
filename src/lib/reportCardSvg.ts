@@ -176,11 +176,12 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
   <rect width="1200" height="820" fill="#F5F6F8"/>
 
   <!-- Top Header Band -->
-  <rect width="1200" height="84" fill="#0F172A"/>
-  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">A股收盘量化总览 · 收评</text>
-  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">数据来源：同花顺扶摇 Financial-API · 交易日 ${escapeXml(tradeDate)}</text>
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">A股收盘总览 · 收评</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
-  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">明日倾向：${escapeXml(forecast.overallBias)} · 仓位 ${escapeXml(forecast.recommendedPositionPct)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">明日倾向：${escapeXml(forecast.overallBias)} · 仓位 ${escapeXml(forecast.recommendedPositionPct)}</text>
 
   <!-- Hero Summary Card -->
   <rect x="44" y="108" width="1112" height="196" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -239,7 +240,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
   ${weakChips}
 
   <!-- Footer -->
-  <text x="44" y="796" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘量化复盘引擎 · 量化数据自动生成 · 仅供参考，不提供任何建议</text>
+  <text x="44" y="796" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="796" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 01 / OVERVIEW</text>
 </svg>`;
 }
@@ -369,11 +370,12 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <rect width="1200" height="800" fill="#F5F6F8"/>
 
   <!-- Top Header Band -->
-  <rect width="1200" height="84" fill="#0F172A"/>
-  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">市场综合情绪拆解与连板天梯 · 收评</text>
-  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">情绪分档：0-24 极度冰点 · 25-41 冰点偏冷 · 42-61 中性震荡 · 62-77 偏暖活跃 · 78-100 过热警惕</text>
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">市场综合情绪拆解与连板天梯 · 收评</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="22" font-weight="700" fill="${sColor === '#D97706' ? '#FBBF24' : '#F87171'}">${marketSentiment.score} 分</text>
-  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${escapeXml(marketSentiment.label)} · ${escapeXml(tradeDate)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${escapeXml(marketSentiment.label)} · ${escapeXml(tradeDate)}</text>
 
   <!-- Card Top Left: 5-Factor Breakdown -->
   <rect x="44" y="108" width="532" height="356" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -409,7 +411,7 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   ${scenRows}
 
   <!-- Footer -->
-  <text x="44" y="776" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘量化复盘引擎 · 量化数据自动生成 · 仅供参考，不提供任何建议</text>
+  <text x="44" y="776" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="776" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 02 / SENTIMENT &amp; LADDER</text>
 </svg>`;
 }
@@ -515,11 +517,12 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   <rect width="1200" height="880" fill="#F5F6F8"/>
 
   <!-- Top Header Band -->
-  <rect width="1200" height="84" fill="#0F172A"/>
-  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">行业板块五维量化评分 · 收评</text>
-  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">五维权重：动量 25 分 · 承接 20 分 · 流动性 20 分 · 涨停催化 20 分 · 资金龙虎 15 分（满分 100）</text>
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">行业板块五维评分 · 收评</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
-  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">共评估 ${sectors.length} 个行业板块</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">共评估 ${sectors.length} 个行业板块</text>
 
   <!-- Main Card: Top 10 Ranked Sectors -->
   <rect x="44" y="104" width="1112" height="614" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -543,7 +546,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   <text x="250" y="170" text-anchor="middle" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">状态定位</text>
   <text x="352" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨跌幅</text>
   <text x="434" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">成交额</text>
-  <text x="456" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">五维量化评分构成（满分 100）</text>
+  <text x="456" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">五维评分构成（满分 100）</text>
   <text x="842" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">涨停</text>
   <text x="920" y="170" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">总分</text>
   <text x="944" y="170" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#64748B">关注个股锚点</text>
@@ -558,7 +561,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   ${weakChips}
 
   <!-- Footer -->
-  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘量化复盘引擎 · 量化数据自动生成 · 仅供参考，不提供任何建议</text>
+  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 03 / SECTORS</text>
 </svg>`;
 }
@@ -690,11 +693,12 @@ export function buildConceptsCardSvg(payload: MarketOverviewPayload): string {
   <rect width="1200" height="880" fill="#F5F6F8"/>
 
   <!-- Top Header Band -->
-  <rect width="1200" height="84" fill="#0F172A"/>
-  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">概念题材热度与炸板大面监控 · 收评</text>
-  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">基于同花顺概念指数反查、炸板池回落幅度及个股异动原因聚合 · 个股名称后两位已自动脱敏</text>
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">概念题材热度与炸板大面监控 · 收评</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
-  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">炸板评级：${escapeXml(limitBreakSummary.riskLabel)} · 共 ${concepts.length} 个热点概念</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">炸板评级：${escapeXml(limitBreakSummary.riskLabel)} · 共 ${concepts.length} 个热点概念</text>
 
   <!-- Main Card: Top 8 Concepts -->
   <rect x="44" y="104" width="1112" height="416" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -754,7 +758,7 @@ export function buildConceptsCardSvg(payload: MarketOverviewPayload): string {
   ${kwRows}
 
   <!-- Footer -->
-  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘量化复盘引擎 · 量化数据自动生成 · 仅供参考，不提供任何建议</text>
+  <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 04 / CONCEPTS &amp; BREAKS</text>
 </svg>`;
 }
@@ -979,11 +983,12 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <rect width="1200" height="880" fill="#F5F6F8"/>
 
   <!-- Top Header Band -->
-  <rect width="1200" height="84" fill="#0F172A"/>
-  <text x="44" y="42" font-family="${FONT_SANS}" font-size="24" font-weight="700" fill="#FFFFFF">顶底量化定位与阶梯仓位分布 · 收评</text>
-  <text x="44" y="66" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">融合 MA20/60、布林带、RSI(14)、MACD、ATR、量价关系(量比/OBV/VWAP)与情绪合成</text>
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">顶底定位与阶梯仓位分布 · 收评</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${overallColor === '#B45309' ? '#FBBF24' : '#34D399'}">参考仓位 ${escapeXml(topBottom.recommendedTotalPositionBand)}</text>
-  <text x="1156" y="65" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">顶底分 ${topBottom.overallRiskScore}/100 · ${escapeXml(topBottom.overallStageLabel)} · ${escapeXml(topBottom.overallVolumeLabel)}(量比${topBottom.overallVolumeRatio.toFixed(2)}) · ${escapeXml(tradeDate)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">顶底分 ${topBottom.overallRiskScore}/100 · ${escapeXml(topBottom.overallStageLabel)} · ${escapeXml(topBottom.overallVolumeLabel)}(量比${topBottom.overallVolumeRatio.toFixed(2)}) · ${escapeXml(tradeDate)}</text>
 
   <!-- Upper Left: Primary Index Price Channel -->
   <rect x="44" y="104" width="604" height="392" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -1023,7 +1028,7 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   ${tableRows}
 
   <!-- Footer -->
-  <text x="44" y="856" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘量化复盘引擎 · 量化数据自动生成 · 仅供参考，不提供任何建议</text>
+  <text x="44" y="856" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="856" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 05 / TOP-BOTTOM &amp; POSITION</text>
 </svg>`;
 }
