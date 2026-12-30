@@ -8,7 +8,14 @@ const HEADER_COPYRIGHT = '版权所有，禁止转载，分析源于：深度思
 const HEADER_SOURCE = '数据来源：同花顺';
 const FOOTER_TEXT = 'A股收盘分析系统引擎，仅供参考，不提供任何建议';
 
-export type DouyinChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions' | 'deep';
+export type DouyinChartKind =
+  | 'overview'
+  | 'sentiment'
+  | 'sectors'
+  | 'concepts'
+  | 'positions'
+  | 'deep'
+  | 'ratio';
 
 /**
  * Terms that Douyin OCR / financial-compliance review commonly flags or throttles.
@@ -91,6 +98,16 @@ function trunc(text: string, maxLen: number): string {
   const arr = Array.from(text.trim());
   if (arr.length <= maxLen) return text.trim();
   return `${arr.slice(0, Math.max(1, maxLen - 1)).join('')}…`;
+}
+
+function parseBandNumbers(band: string, fallback = 45): [number, number] {
+  const nums = (band || '').match(/\d+/g)?.map(Number) || [];
+  if (nums.length >= 2) return [Math.max(0, Math.min(100, nums[0])), Math.max(0, Math.min(100, nums[1]))];
+  if (nums.length === 1) {
+    const v = Math.max(0, Math.min(100, nums[0]));
+    return [Math.max(0, v - 5), Math.min(100, v + 5)];
+  }
+  return [Math.max(0, fallback - 5), Math.min(100, fallback + 5)];
 }
 
 /**
@@ -359,7 +376,7 @@ export function buildDouyinOverviewSvg(payload: MarketOverviewPayload): string {
     title: `A股收盘数据全景 · ${shortDateCn(tradeDate)}`,
     rightTop: `${marketSentiment.score} 分`,
     rightBottom: `市场温度：${marketSentiment.label}`,
-    pageTag: 'DOUYIN 01 / 05',
+    pageTag: 'DOUYIN 01 / 07',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -388,9 +405,35 @@ export function buildDouyinOverviewSvg(payload: MarketOverviewPayload): string {
   <text x="700" y="286" font-family="${FONT_SANS}" font-size="15.5" fill="#64748B">连板最高高度</text>
   <text x="700" y="324" font-family="${FONT_MONO}" font-size="26" font-weight="700" fill="#0F172A">${marketSentiment.maxBoardHeight} 板 · 触板${limitStats.touchedLimitUpCount}家</text>
 
-  <!-- Neutral Summary Strip -->
-  <rect x="72" y="352" width="936" height="42" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="90" y="379" font-family="${FONT_SANS}" font-size="15" fill="#334155">${escapeXml(safeSummary)}</text>
+  <!-- Neutral Summary + Unified Reference Water-Level Strip -->
+  ${(() => {
+    const pm = payload.decisionInsights?.executiveDecision?.positionModel;
+    const band = pm?.band || forecast.recommendedPositionPct;
+    const [bLow, bHigh] = parseBandNumbers(band, pm?.centerPct ?? 45);
+    const barColor = pm?.cappedByRisk ? '#D97706' : '#0E7C5A';
+    const trackX = 392;
+    const trackW = 280;
+    const fillX = trackX + (bLow / 100) * trackW;
+    const fillW = Math.max(10, ((bHigh - bLow) / 100) * trackW);
+    const capX = pm ? trackX + (Math.max(0, Math.min(100, pm.riskCapPct)) / 100) * trackW : null;
+    const emoX = pm ? trackX + (Math.max(0, Math.min(100, pm.emotionAnchorPct)) / 100) * trackW : null;
+    const valX = pm ? trackX + (Math.max(0, Math.min(100, pm.valuationAnchorPct)) / 100) * trackW : null;
+    const meta = pm
+      ? `情绪${pm.emotionAnchorPct}% · 位置${pm.valuationAnchorPct}% · 上沿≤${pm.riskCapPct}%`
+      : '短线与趋势综合区间';
+    return `
+  <rect x="72" y="346" width="936" height="54" rx="10" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="90" y="368" font-family="${FONT_SANS}" font-size="13.5" font-weight="700" fill="#0F172A">综合参考水位</text>
+  <text x="190" y="369" font-family="${FONT_MONO}" font-size="17" font-weight="700" fill="${barColor}">${escapeXml(band)}</text>
+  <text x="306" y="368" font-family="${FONT_MONO}" font-size="13" fill="#475569">${pm ? `基准 ${pm.centerPct}%` : ''}</text>
+  <rect x="${trackX}" y="357" width="${trackW}" height="12" rx="6" fill="#E2E8F0"/>
+  <rect x="${fillX.toFixed(1)}" y="357" width="${fillW.toFixed(1)}" height="12" rx="6" fill="${barColor}"/>
+  ${emoX !== null ? `<circle cx="${emoX.toFixed(1)}" cy="363" r="4" fill="#0F172A" stroke="#FFFFFF" stroke-width="1.2"/>` : ''}
+  ${valX !== null ? `<circle cx="${valX.toFixed(1)}" cy="363" r="4" fill="#2563EB" stroke="#FFFFFF" stroke-width="1.2"/>` : ''}
+  ${capX !== null ? `<line x1="${capX.toFixed(1)}" y1="352" x2="${capX.toFixed(1)}" y2="374" stroke="#C81E1E" stroke-width="1.8" stroke-dasharray="2 2"/>` : ''}
+  <text x="990" y="368" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" fill="#475569">${escapeXml(meta)}</text>
+  <text x="90" y="391" font-family="${FONT_SANS}" font-size="13.5" fill="#334155">${escapeXml(safeSummary)}</text>`;
+  })()}
 
   <!-- Section Title: 8 Indices -->
   <text x="44" y="446" font-family="${FONT_SANS}" font-size="20" font-weight="700" fill="#0F172A">八大核心指数行情与温度（区间上下沿供参考）</text>
@@ -494,7 +537,7 @@ export function buildDouyinSentimentSvg(payload: MarketOverviewPayload): string 
     title: '市场情绪温度与连板梯队',
     rightTop: `${marketSentiment.score} 分`,
     rightBottom: `${marketSentiment.label}${payload.decisionInsights?.emotionCycle ? ` · 周期:${payload.decisionInsights.emotionCycle.phaseLabel}` : ''} · ${shortDateCn(tradeDate)}`,
-    pageTag: 'DOUYIN 02 / 05',
+    pageTag: 'DOUYIN 02 / 07',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -614,7 +657,7 @@ export function buildDouyinSectorsSvg(payload: MarketOverviewPayload): string {
     title: '行业板块五维活跃度评分',
     rightTop: shortDateCn(tradeDate),
     rightBottom: `共统计 ${sectors.length} 个行业板块${payload.decisionInsights?.sectorRotation?.crowdedSectors?.[0] ? ` · 活跃集中:${trunc(payload.decisionInsights.sectorRotation.crowdedSectors[0], 6)}` : ''}`,
-    pageTag: 'DOUYIN 03 / 05',
+    pageTag: 'DOUYIN 03 / 07',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -750,7 +793,7 @@ export function buildDouyinConceptsSvg(payload: MarketOverviewPayload): string {
     title: '概念题材热度与分歧监控',
     rightTop: safeRisk,
     rightBottom: `热点 ${concepts.length} 个 · ${shortDateCn(tradeDate)}`,
-    pageTag: 'DOUYIN 04 / 05',
+    pageTag: 'DOUYIN 04 / 07',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -934,7 +977,7 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
     title: '八大指数位置区与量价观察',
     rightTop: `温度 ${topBottom.overallRiskScore}/100`,
     rightBottom: `${overallSafeLabel} · 均量比${topBottom.overallVolumeRatio.toFixed(2)}`,
-    pageTag: 'DOUYIN 05 / 05',
+    pageTag: 'DOUYIN 05 / 07',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -944,14 +987,35 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
 
   <!-- Upper Card: SH 60d Price Channel + Volume Bars -->
   <rect x="44" y="150" width="992" height="432" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
-  <text x="72" y="190" font-family="${FONT_SANS}" font-size="20" font-weight="700" fill="#0F172A">上证指数 60 日量价通道</text>
-  <text x="1008" y="190" text-anchor="end" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="${stageColor}">位置分 ${primary.riskPositionScore} · ${safeStageLabel(primary.stage)} · ${escapeXml(primary.technicals.obvDivergenceLabel)}</text>
-  <text x="72" y="216" font-family="${FONT_SANS}" font-size="13" fill="#64748B">黑线收盘 · 橙线MA20 · 灰虚线MA60 · 蓝带布林 · 柱状成交额（虚线20日均量）</text>
+  <text x="72" y="182" font-family="${FONT_SANS}" font-size="19" font-weight="700" fill="#0F172A">上证指数 60 日量价通道</text>
+  <text x="1008" y="182" text-anchor="end" font-family="${FONT_SANS}" font-size="15" font-weight="700" fill="${stageColor}">位置分 ${primary.riskPositionScore} · ${safeStageLabel(primary.stage)} · ${escapeXml(primary.technicals.obvDivergenceLabel)}</text>
+  ${(() => {
+    const pm = payload.decisionInsights?.executiveDecision?.positionModel;
+    const band = pm?.band || topBottom.recommendedTotalPositionBand;
+    const [bLow, bHigh] = parseBandNumbers(band, pm?.centerPct ?? 45);
+    const barColor = pm?.cappedByRisk ? '#D97706' : '#0E7C5A';
+    const tx = 412;
+    const tw = 278;
+    const fx = tx + (bLow / 100) * tw;
+    const fw = Math.max(10, ((bHigh - bLow) / 100) * tw);
+    const capX = pm ? tx + (Math.max(0, Math.min(100, pm.riskCapPct)) / 100) * tw : null;
+    const valX = pm ? tx + (Math.max(0, Math.min(100, pm.valuationAnchorPct)) / 100) * tw : null;
+    return `
+  <rect x="72" y="192" width="936" height="32" rx="7" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1"/>
+  <text x="86" y="213" font-family="${FONT_SANS}" font-size="13" font-weight="700" fill="#0F172A">综合参考水位</text>
+  <text x="180" y="214" font-family="${FONT_MONO}" font-size="15.5" font-weight="700" fill="${barColor}">${escapeXml(band)}</text>
+  <text x="296" y="213" font-family="${FONT_MONO}" font-size="12.5" fill="#475569">${pm ? `基准 ${pm.centerPct}%` : ''}</text>
+  <rect x="${tx}" y="203" width="${tw}" height="10" rx="5" fill="#E2E8F0"/>
+  <rect x="${fx.toFixed(1)}" y="203" width="${fw.toFixed(1)}" height="10" rx="5" fill="${barColor}"/>
+  ${valX !== null ? `<circle cx="${valX.toFixed(1)}" cy="208" r="3.5" fill="#2563EB" stroke="#FFFFFF" stroke-width="1"/>` : ''}
+  ${capX !== null ? `<line x1="${capX.toFixed(1)}" y1="199" x2="${capX.toFixed(1)}" y2="217" stroke="#C81E1E" stroke-width="1.6" stroke-dasharray="2 2"/>` : ''}
+  <text x="994" y="213" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#475569">${pm ? escapeXml(`短线${pm.emotionAnchorPct}% · 位置${pm.valuationAnchorPct}% · 上沿≤${pm.riskCapPct}%`) : '与全景页统一口径'}</text>`;
+  })()}
 
   <line x1="${chartX}" y1="${chartY}" x2="${chartX + chartW}" y2="${chartY}" stroke="#F1F5F9" stroke-width="1"/>
   <line x1="${chartX}" y1="${chartY + chartH / 2}" x2="${chartX + chartW}" y2="${chartY + chartH / 2}" stroke="#F1F5F9" stroke-width="1"/>
   <line x1="${chartX}" y1="${chartY + chartH}" x2="${chartX + chartW}" y2="${chartY + chartH}" stroke="#E2E8F0" stroke-width="1"/>
-  <text x="76" y="${chartY - 6}" font-family="${FONT_MONO}" font-size="12" fill="#94A3B8">${Math.round(maxP)}</text>
+  <text x="76" y="${chartY + 13}" font-family="${FONT_MONO}" font-size="12" fill="#94A3B8">${Math.round(maxP)}</text>
   <text x="76" y="${chartY + chartH - 4}" font-family="${FONT_MONO}" font-size="12" fill="#94A3B8">${Math.round(minP)}</text>
 
   ${bollPath ? `<path d="${bollPath}" fill="#DBEAFE" opacity="0.55"/>` : ''}
@@ -1048,7 +1112,7 @@ export function buildDouyinDeepRadarSvg(payload: MarketOverviewPayload): string 
     title: `深度数据雷达 · ${shortDateCn(tradeDate)}`,
     rightTop: safeAnalogBias(analog?.bias || 'neutral'),
     rightBottom: `覆盖${flows?.historyCount ?? 0}行业 · 相似${analog?.matchCount ?? 0}日`,
-    pageTag: '06 / 06 · DEEP RADAR',
+    pageTag: 'DOUYIN 06 / 07',
   });
 
   // Panel 1: Multi-day directional flow slopes (y=156..518)
@@ -1244,6 +1308,159 @@ export function buildDouyinDeepRadarSvg(payload: MarketOverviewPayload): string 
 </svg>`;
 }
 
+/**
+ * Douyin Card 7 (1080 x 1440, 3:4): 创业板 / 红利低波 历史比值与高低位观察
+ * Strictly neutral wording with ZERO banned Douyin OCR terms.
+ */
+export function buildDouyinStyleRatioSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, decisionInsights } = payload;
+  const sr = decisionInsights?.styleRatio;
+  const pm = decisionInsights?.executiveDecision?.positionModel;
+
+  const chrome = buildChrome({
+    title: sr ? `创业板 / ${sr.dividendName} · 历史比值观察` : '创业板 / 红利低波 · 历史比值观察',
+    rightTop: sr ? `分位 ${sr.percentileAll.toFixed(0)}%` : '待更新',
+    rightBottom: sr
+      ? sanitizeDouyinText(`比值 ${sr.currentRatio.toFixed(3)} · ${sr.stageLabel}`)
+      : '多年度数据待同步',
+    pageTag: 'DOUYIN 07 / 07',
+  });
+
+  if (!sr || sr.series.length < 2) {
+    return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440">
+  <rect width="1080" height="1440" fill="#F5F6F8"/>
+  ${chrome.top}
+  <rect x="44" y="180" width="992" height="1140" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="540" y="740" text-anchor="middle" font-family="${FONT_SANS}" font-size="22" fill="#64748B">接入实时同花顺数据后自动呈现历史比值曲线与高低位统计</text>
+  ${chrome.bottom}
+</svg>`;
+  }
+
+  const stageColor =
+    sr.zoneKey === 'low' ? '#0E7C5A' : sr.zoneKey === 'high' ? '#C81E1E' : '#B45309';
+  const stageBg =
+    sr.zoneKey === 'low' ? '#F0FDF4' : sr.zoneKey === 'high' ? '#FEF2F2' : '#FFFBEB';
+  const safeStage = sanitizeDouyinText(sr.stageLabel);
+  const safePred = sanitizeDouyinText(sr.predictionLabel);
+  const safeHint = trunc(sanitizeDouyinText(sr.actionHint), 60);
+  const yearsText = (sr.lookbackDays / 242).toFixed(1);
+
+  // Ratio curve panel (x=88..986, y=428..776)
+  const pts = sr.series;
+  const cx0 = 88;
+  const cw = 890;
+  const cy0 = 428;
+  const ch = 336;
+  const allVals: number[] = [];
+  for (const p of pts) allVals.push(p.ratio, p.upper1Sd, p.lower1Sd, sr.meanRatio);
+  const rawMin = Math.min(...allVals);
+  const rawMax = Math.max(...allVals);
+  const pad = (rawMax - rawMin) * 0.1 || 0.05;
+  const minV = Math.max(0.01, rawMin - pad);
+  const maxV = rawMax + pad;
+  const spanV = Math.max(1e-6, maxV - minV);
+  const xOf = (i: number) => cx0 + (i / Math.max(1, pts.length - 1)) * cw;
+  const yOf = (v: number) => cy0 + (1 - (v - minV) / spanV) * ch;
+  const yMean = yOf(sr.meanRatio);
+  const yU1 = yOf(sr.meanRatio + sr.stdRatio);
+  const yL1 = yOf(Math.max(0.01, sr.meanRatio - sr.stdRatio));
+
+  const ratioPath = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)} ${yOf(p.ratio).toFixed(1)}`).join(' ');
+  let maPath = '';
+  pts.forEach((p, i) => {
+    if (p.ma60 === null) return;
+    maPath += `${maPath ? ' L ' : 'M '}${xOf(i).toFixed(1)} ${yOf(p.ma60).toFixed(1)}`;
+  });
+
+  let highIdx = 0;
+  let lowIdx = 0;
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].ratio > pts[highIdx].ratio) highIdx = i;
+    if (pts[i].ratio < pts[lowIdx].ratio) lowIdx = i;
+  }
+  const lastIdx = pts.length - 1;
+  const lastX = xOf(lastIdx);
+  const lastY = yOf(pts[lastIdx].ratio);
+
+  const forwardRows = sr.forwardStats
+    .slice(0, 3)
+    .map((f, i) => {
+      const fy = 898 + i * 116;
+      const winColor = f.ratioUpWinRatePct >= 60 ? '#C81E1E' : f.ratioUpWinRatePct <= 40 ? '#0E7C5A' : '#D97706';
+      const fillW = Math.round((Math.max(0, Math.min(100, f.ratioUpWinRatePct)) / 100) * 320);
+      return `
+  <g>
+    <rect x="72" y="${fy}" width="936" height="98" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+    <text x="96" y="${fy + 38}" font-family="${FONT_SANS}" font-size="19" font-weight="700" fill="#0F172A">往后 ${f.horizonDays} 个交易日</text>
+    <text x="96" y="${fy + 70}" font-family="${FONT_MONO}" font-size="14" fill="#64748B">样本 ${f.sampleCount} 日 / ${f.clusterCount} 段</text>
+    <text x="330" y="${fy + 42}" font-family="${FONT_MONO}" font-size="30" font-weight="700" fill="${winColor}">${f.ratioUpWinRatePct.toFixed(0)}%</text>
+    <text x="418" y="${fy + 40}" font-family="${FONT_SANS}" font-size="14" fill="#475569">创业板跑赢比例</text>
+    <rect x="330" y="${fy + 58}" width="320" height="12" rx="6" fill="#E2E8F0"/>
+    <rect x="330" y="${fy + 58}" width="${fillW}" height="12" rx="6" fill="${winColor}"/>
+    <text x="984" y="${fy + 36}" text-anchor="end" font-family="${FONT_MONO}" font-size="16" font-weight="700" fill="${f.avgRatioChangePct >= 0 ? '#C81E1E' : '#0E7C5A'}">相对均差 ${f.avgRatioChangePct >= 0 ? '+' : ''}${f.avgRatioChangePct.toFixed(1)}%</text>
+    <text x="984" y="${fy + 68}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="#475569">创业板 ${f.avgGrowthReturnPct >= 0 ? '+' : ''}${f.avgGrowthReturnPct.toFixed(1)}% · ${escapeXml(sr.dividendName)} ${f.avgDividendReturnPct >= 0 ? '+' : ''}${f.avgDividendReturnPct.toFixed(1)}%</text>
+  </g>`;
+    })
+    .join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440">
+  <rect width="1080" height="1440" fill="#F5F6F8"/>
+  ${chrome.top}
+
+  <!-- KPI Summary Card -->
+  <rect x="44" y="152" width="992" height="196" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="190" font-family="${FONT_SANS}" font-size="16" fill="#64748B">当前比值（${escapeXml(sr.growthName)} ÷ ${escapeXml(sr.dividendName)}）</text>
+  <text x="72" y="242" font-family="${FONT_MONO}" font-size="42" font-weight="700" fill="#0F172A">${sr.currentRatio.toFixed(3)}</text>
+  <text x="72" y="274" font-family="${FONT_MONO}" font-size="15" fill="${sr.change20dPct >= 0 ? '#C81E1E' : '#0E7C5A'}">20日 ${sr.change20dPct >= 0 ? '+' : ''}${sr.change20dPct.toFixed(1)}% · 60日 ${sr.change60dPct >= 0 ? '+' : ''}${sr.change60dPct.toFixed(1)}%</text>
+
+  <line x1="382" y1="176" x2="382" y2="282" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="410" y="190" font-family="${FONT_SANS}" font-size="15.5" fill="#64748B">近${yearsText}年历史分位</text>
+  <text x="410" y="240" font-family="${FONT_MONO}" font-size="38" font-weight="700" fill="${stageColor}">${sr.percentileAll.toFixed(0)}%</text>
+  <text x="410" y="274" font-family="${FONT_MONO}" font-size="14.5" fill="#64748B">偏离均值 ${sr.zScoreAll >= 0 ? '+' : ''}${sr.zScoreAll.toFixed(2)}σ（均值 ${sr.meanRatio.toFixed(3)}）</text>
+
+  <rect x="708" y="178" width="300" height="96" rx="12" fill="${stageBg}" stroke="${stageColor}" stroke-width="1.2"/>
+  <text x="858" y="216" text-anchor="middle" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="${stageColor}">${escapeXml(safeStage)}</text>
+  <text x="858" y="252" text-anchor="middle" font-family="${FONT_SANS}" font-size="17" font-weight="600" fill="#0F172A">${escapeXml(safePred)}</text>
+
+  <rect x="72" y="294" width="936" height="38" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="90" y="319" font-family="${FONT_SANS}" font-size="14.5" fill="#334155">${escapeXml(safeHint)}</text>
+
+  <!-- Ratio Channel Chart -->
+  <rect x="44" y="366" width="992" height="444" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="402" font-family="${FONT_SANS}" font-size="19" font-weight="700" fill="#0F172A">多年度比值走势与 ±1σ 中枢带（${escapeXml(sr.startDate)} 至 ${escapeXml(sr.latestDate)}）</text>
+  <text x="1008" y="402" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#64748B">顶 ${sr.highRatio.toFixed(3)} / 底 ${sr.lowRatio.toFixed(3)}</text>
+
+  <rect x="${cx0}" y="${Math.max(cy0, yU1).toFixed(1)}" width="${cw}" height="${Math.max(4, Math.min(cy0 + ch, yL1) - Math.max(cy0, yU1)).toFixed(1)}" fill="#DBEAFE" fill-opacity="0.35"/>
+  <line x1="${cx0}" y1="${yU1.toFixed(1)}" x2="${cx0 + cw}" y2="${yU1.toFixed(1)}" stroke="#EA580C" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <line x1="${cx0}" y1="${yMean.toFixed(1)}" x2="${cx0 + cw}" y2="${yMean.toFixed(1)}" stroke="#64748B" stroke-width="1.8" stroke-dasharray="8 5"/>
+  <line x1="${cx0}" y1="${yL1.toFixed(1)}" x2="${cx0 + cw}" y2="${yL1.toFixed(1)}" stroke="#0E7C5A" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="${cx0 + cw + 6}" y="${(yU1 + 5).toFixed(1)}" font-family="${FONT_MONO}" font-size="12" fill="#EA580C">+1σ</text>
+  <text x="${cx0 + cw + 6}" y="${(yMean + 5).toFixed(1)}" font-family="${FONT_MONO}" font-size="12" fill="#64748B">均值</text>
+  <text x="${cx0 + cw + 6}" y="${(yL1 + 5).toFixed(1)}" font-family="${FONT_MONO}" font-size="12" fill="#0E7C5A">-1σ</text>
+
+  ${maPath ? `<path d="${maPath}" fill="none" stroke="#F59E0B" stroke-width="2.2" opacity="0.9"/>` : ''}
+  <path d="${ratioPath}" fill="none" stroke="#0F172A" stroke-width="2.8" stroke-linejoin="round"/>
+  <circle cx="${xOf(highIdx).toFixed(1)}" cy="${yOf(pts[highIdx].ratio).toFixed(1)}" r="5" fill="#C81E1E" stroke="#FFFFFF" stroke-width="1.8"/>
+  <circle cx="${xOf(lowIdx).toFixed(1)}" cy="${yOf(pts[lowIdx].ratio).toFixed(1)}" r="5" fill="#0E7C5A" stroke="#FFFFFF" stroke-width="1.8"/>
+  <circle cx="${lastX.toFixed(1)}" cy="${lastY.toFixed(1)}" r="7" fill="${stageColor}" stroke="#FFFFFF" stroke-width="2.5"/>
+  <text x="${cx0}" y="${cy0 + ch + 24}" font-family="${FONT_MONO}" font-size="13" fill="#94A3B8">${escapeXml(pts[0].date)}</text>
+  <text x="${cx0 + cw / 2}" y="${cy0 + ch + 24}" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#64748B">黑线比值 · 橙线60日均值 · 浅蓝带为±1σ常见波动区间</text>
+  <text x="${cx0 + cw}" y="${cy0 + ch + 24}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" fill="#94A3B8">${escapeXml(pts[lastIdx].date)}</text>
+
+  <!-- Historical Forward Statistics -->
+  <rect x="44" y="828" width="992" height="528" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="868" font-family="${FONT_SANS}" font-size="19.5" font-weight="700" fill="#0F172A">历史处于同类「${escapeXml(sr.zoneLabel)}」后的统计表现</text>
+  <text x="1008" y="868" text-anchor="end" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">无未来函数 · 因果滚动统计</text>
+  ${forwardRows}
+  <text x="72" y="1310" font-family="${FONT_SANS}" font-size="14.5" fill="#475569">当前指数：${escapeXml(sr.growthName)} ${sr.latestGrowthClose.toFixed(0)} · ${escapeXml(sr.dividendName)} ${sr.latestDividendClose.toFixed(0)}${pm ? ` · 综合参考水位 ${escapeXml(pm.band)}` : ''}</text>
+  <text x="72" y="1338" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">注：历史统计规律仅用于客观复盘观察，不代表未来必然重复。数据日期：${escapeXml(tradeDate)}</text>
+
+  ${chrome.bottom}
+</svg>`;
+}
+
 export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOverviewPayload): string {
   switch (kind) {
     case 'overview':
@@ -1258,6 +1475,8 @@ export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOvervie
       return buildDouyinPositionsSvg(payload);
     case 'deep':
       return buildDouyinDeepRadarSvg(payload);
+    case 'ratio':
+      return buildDouyinStyleRatioSvg(payload);
   }
 }
 
@@ -1273,7 +1492,7 @@ function extractDouyinSectionBody(svg: string): string {
 }
 
 /**
- * Stitches all 6 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
+ * Stitches all 7 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
  * with one unified top brand header, clean section dividers, and one bottom disclaimer footer.
  */
 export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string {
@@ -1285,6 +1504,11 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
     { tag: '04', title: '概念题材热度与炸板分歧统计', svg: buildDouyinConceptsSvg(payload) },
     { tag: '05', title: '八大指数位置区与量价观察', svg: buildDouyinPositionsSvg(payload) },
     { tag: '06', title: '资金斜率 · 前排分歧 · 历史相似统计', svg: buildDouyinDeepRadarSvg(payload) },
+    {
+      tag: '07',
+      title: `创业板 / ${decisionInsights?.styleRatio?.dividendName || '红利低波'} 历史比值高低位观察`,
+      svg: buildDouyinStyleRatioSvg(payload),
+    },
   ];
 
   const headerH = 154;
@@ -1296,6 +1520,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
 
   const cycleLabel = decisionInsights?.emotionCycle?.phaseLabel;
   const trendLabel = decisionInsights?.trendRisk?.modeLabel;
+  const pm = decisionInsights?.executiveDecision?.positionModel;
   const rightMeta = sanitizeDouyinText(
     [
       marketSentiment.label,
@@ -1319,7 +1544,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
     <rect x="44" y="14" width="44" height="28" rx="6" fill="#0F172A"/>
     <text x="66" y="34" text-anchor="middle" font-family="${FONT_MONO}" font-size="15" font-weight="700" fill="#FDE68A">${sec.tag}</text>
     <text x="102" y="35" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">${escapeXml(sec.title)}</text>
-    <line x1="510" y1="28" x2="1036" y2="28" stroke="#CBD5E1" stroke-width="1.2"/>
+    <line x1="560" y1="28" x2="1036" y2="28" stroke="#CBD5E1" stroke-width="1.2"/>
   </g>
   <!-- Section ${sec.tag} Body -->
   <g transform="translate(0, ${contentY - bodyOffsetY})">
@@ -1342,7 +1567,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <text x="44" y="118" font-family="${FONT_SANS}" font-size="15.5" fill="#94A3B8">${escapeXml(HEADER_SOURCE)}</text>
   <text x="1036" y="58" text-anchor="end" font-family="${FONT_MONO}" font-size="34" font-weight="700" fill="#FFFFFF">${marketSentiment.score} 分</text>
   <text x="1036" y="92" text-anchor="end" font-family="${FONT_SANS}" font-size="16" fill="#CBD5E1">${escapeXml(rightMeta)}</text>
-  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${escapeXml(tradeDate)} · 6合1高清竖版长图</text>
+  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${pm ? `综合参考 ${escapeXml(pm.band)} · ` : ''}${escapeXml(tradeDate)} · 7合1高清竖版长图</text>
 
   ${renderedSections}
 
@@ -1350,7 +1575,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <g transform="translate(0, ${footerY})">
     <line x1="44" y1="18" x2="1036" y2="18" stroke="#CBD5E1" stroke-width="1.2"/>
     <text x="44" y="54" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#475569">${escapeXml(FOOTER_TEXT)}</text>
-    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 6 IN 1</text>
+    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 7 IN 1</text>
   </g>
 </svg>`;
 }

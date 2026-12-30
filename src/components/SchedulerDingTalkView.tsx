@@ -114,6 +114,7 @@ export function SchedulerDingTalkView({
   const conceptsPngUrl = `/api/charts/concepts/${tradeDate}.png?v=${chartVersion}`;
   const positionsPngUrl = `/api/charts/positions/${tradeDate}.png?v=${chartVersion}`;
   const deepPngUrl = `/api/charts/deep/${tradeDate}.png?v=${chartVersion}`;
+  const ratioPngUrl = `/api/charts/ratio/${tradeDate}.png?v=${chartVersion}`;
   const douyinPosterPngUrl = `/api/charts/douyin/poster/${tradeDate}.png?v=${chartVersion}`;
 
   const handleSave = async (e: React.FormEvent) => {
@@ -265,7 +266,7 @@ export function SchedulerDingTalkView({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">随推送附带的收评图片预览</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端实时渲染六张 2400px 超清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分、概念题材热度与炸板大面监控、顶底量化定位与阶梯仓位分布、深度决策雷达），个股名称后两位自动脱敏打码，经 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。所有图表均已标注：仅供参考，不提供任何建议。
+              服务端实时渲染七张 2400px 超清 PNG 图表（收盘总览含综合仓位条、情绪拆解与近 8 日连板天梯、行业板块五维评分、概念题材热度与炸板大面监控、顶底定位与阶梯仓位分布、深度决策雷达、创业板/红利低波历史比值顶底预测），个股名称后两位自动脱敏打码，经 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。所有图表均已标注：仅供参考，不提供任何建议。
             </p>
           </div>
           <button
@@ -411,13 +412,38 @@ export function SchedulerDingTalkView({
         </div>
 
         <div className="pt-2">
+          <figure className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <figcaption className="font-medium text-slate-800 truncate">
+                图 7：创业板 / 红利低波历史比值顶底预测（±1σ/±2σ 通道 + T+20/60/120 历史胜率）
+              </figcaption>
+              <a
+                href={`/api/charts/ratio/${tradeDate}.png?refresh=1&v=${chartVersion}`}
+                download={`A股创业板红利低波比值-${tradeDate}.png`}
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载 PNG
+              </a>
+            </div>
+            <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
+              <img
+                src={ratioPngUrl}
+                alt={`${tradeDate} 创业板除以红利低波历史比值顶底预测图`}
+                className="w-full h-auto block"
+              />
+            </div>
+          </figure>
+        </div>
+
+        <div className="pt-2">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-md border border-slate-200 bg-slate-50">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-slate-900">
-                附赠图 7（钉钉第 3 条直推）：6 合 1 高清抖音竖版长海报（合规去敏版）
+                附赠图 8（钉钉第 4 条直推）：7 合 1 高清抖音竖版长海报（合规去敏版）
               </div>
               <p className="text-[11px] text-slate-500">
-                将 6 大竖版模块无缝拼接为一张 1440px 宽超清长图，仅保留顶部统一版权与底部免责声明，适合手机端一滑到底及抖音图文发布。
+                将 7 大竖版模块无缝拼接为一张超清长图（顶部含综合参考水位），仅保留顶部统一版权与底部免责声明，适合手机端一滑到底及抖音图文发布。
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -431,7 +457,7 @@ export function SchedulerDingTalkView({
               </a>
               <a
                 href={`/api/charts/douyin/poster/${tradeDate}.png?download=1&v=${chartVersion}`}
-                download={`douyin-poster-6in1-${tradeDate}.png`}
+                download={`douyin-poster-7in1-${tradeDate}.png`}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -448,7 +474,7 @@ export function SchedulerDingTalkView({
           <div className="pb-3 border-b border-slate-100">
             <h3 className="text-sm font-semibold text-slate-900">定时复盘与钉钉 API 配置</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端将于每日设定时间自动拉取收盘行情、生成六张高清图与 500 字精炼文章并推送钉钉。
+              服务端将于每日设定时间自动拉取收盘行情、生成七张高清图、7 合 1 长海报与精炼文章并推送钉钉。
             </p>
           </div>
 

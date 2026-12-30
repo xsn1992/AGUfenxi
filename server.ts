@@ -39,6 +39,7 @@ import {
   buildPositionsCardSvg,
   buildSectorsCardSvg,
   buildSentimentCardSvg,
+  buildStyleRatioCardSvg,
 } from './src/lib/reportCardSvg';
 import {
   buildDouyinCardSvg,
@@ -100,6 +101,7 @@ function attachChartImagesToMarkdown(
   const conceptsImg = `${baseUrl}/api/charts/concepts/${tradeDate}.png?v=${ts}`;
   const positionsImg = `${baseUrl}/api/charts/positions/${tradeDate}.png?v=${ts}`;
   const deepImg = `${baseUrl}/api/charts/deep/${tradeDate}.png?v=${ts}`;
+  const ratioImg = `${baseUrl}/api/charts/ratio/${tradeDate}.png?v=${ts}`;
   const douyinPosterImg = `${baseUrl}/api/charts/douyin/poster/${tradeDate}.png?v=${ts}`;
   const imagesBlock = [
     `![A股收盘总览](${overviewImg})`,
@@ -114,7 +116,9 @@ function attachChartImagesToMarkdown(
     '',
     `![深度决策雷达（资金斜率 · 背离补涨 · 相似胜率）](${deepImg})`,
     '',
-    `![抖音6合1高清竖版合图长海报](${douyinPosterImg})`,
+    `![创业板与红利低波历史比值顶底预测](${ratioImg})`,
+    '',
+    `![抖音7合1高清竖版合图长海报](${douyinPosterImg})`,
     '',
     '---',
     '',
@@ -193,7 +197,8 @@ async function runDailyPipeline(params: {
     { label: '概念题材热度与炸板监控', filePath: charts.conceptsPath },
     { label: '顶底定位与仓位分布', filePath: charts.positionsPath },
     { label: '深度决策雷达（资金斜率·背离补涨·相似胜率）', filePath: charts.deepPath },
-    { label: '抖音6合1高清竖版长海报', filePath: douyinPoster.filePath },
+    { label: '创业板/红利低波历史比值顶底预测', filePath: charts.ratioPath },
+    { label: '抖音7合1高清竖版长海报', filePath: douyinPoster.filePath },
   ];
 
   let sendRes = { ok: false, message: '' };
@@ -220,9 +225,10 @@ async function runDailyPipeline(params: {
         content: douyinCopy,
       });
       const groups = [
-        { title: `${overview.tradeDate} ${creds.keyword}图解（1/3）`, items: uploaded.slice(0, 3) },
-        { title: `${overview.tradeDate} ${creds.keyword}图解（2/3）`, items: uploaded.slice(3, 6) },
-        { title: `${overview.tradeDate} ${creds.keyword}抖音竖版长图（3/3）`, items: uploaded.slice(6) },
+        { title: `${overview.tradeDate} ${creds.keyword}图解（1/4）`, items: uploaded.slice(0, 3) },
+        { title: `${overview.tradeDate} ${creds.keyword}图解（2/4）`, items: uploaded.slice(3, 5) },
+        { title: `${overview.tradeDate} ${creds.keyword}图解（3/4）`, items: uploaded.slice(5, 7) },
+        { title: `${overview.tradeDate} ${creds.keyword}抖音竖版长图（4/4）`, items: uploaded.slice(7) },
       ];
       for (const g of groups) {
         if (g.items.length === 0) continue;
@@ -239,7 +245,7 @@ async function runDailyPipeline(params: {
           ].join('\n'),
         });
       }
-      detailMsg = `${sendRes.message}（含独立抖音纯文本 + media_id 直传 6 张横图 + 抖音 6 合 1 高清竖版长图）`;
+      detailMsg = `${sendRes.message}（含独立抖音纯文本 + media_id 直传 7 张横图 + 抖音 7 合 1 高清竖版长图）`;
     } catch (err) {
       console.warn('media_id 直传失败，回退公网 URL 模式:', err instanceof Error ? err.message : err);
     }
@@ -351,7 +357,8 @@ async function startServer() {
         kind !== 'sectors' &&
         kind !== 'concepts' &&
         kind !== 'positions' &&
-        kind !== 'deep'
+        kind !== 'deep' &&
+        kind !== 'ratio'
       ) {
         res.status(404).json({ error: '无效的抖音图表类型' });
         return;
@@ -400,7 +407,8 @@ async function startServer() {
         kind !== 'sectors' &&
         kind !== 'concepts' &&
         kind !== 'positions' &&
-        kind !== 'deep'
+        kind !== 'deep' &&
+        kind !== 'ratio'
       ) {
         res.status(404).json({ error: '无效的图表类型' });
         return;
@@ -425,7 +433,9 @@ async function startServer() {
                   ? buildConceptsCardSvg(overview)
                   : kind === 'positions'
                     ? buildPositionsCardSvg(overview)
-                    : buildDeepRadarCardSvg(overview);
+                    : kind === 'deep'
+                      ? buildDeepRadarCardSvg(overview)
+                      : buildStyleRatioCardSvg(overview);
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.send(svg);

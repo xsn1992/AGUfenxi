@@ -38,6 +38,7 @@ import {
   computeLeaderDivergenceRadar,
   computeMoneyFlowSlopes,
 } from '../src/lib/deepDecisionEngine';
+import { computeGrowthDividendRatio } from '../src/lib/styleRatioEngine';
 import { attachHistoryInsights, getLatestPriorSnapshot } from './historyStore';
 import { buildSeedMarketInput } from './seedSnapshot';
 
@@ -74,6 +75,112 @@ interface RawMarketBundle {
   abnormalMonitors: { thscode: string; name: string; label: string }[];
   sectorHistoryMap?: Map<string, HistoricalBar[]>;
   prevStockSnapshots?: Map<string, { openPrice: number; lastPrice: number; prevPrice: number }>;
+  styleRatioInput?: {
+    growthCode: string;
+    growthName: string;
+    growthBars: HistoricalBar[];
+    dividendCode: string;
+    dividendName: string;
+    dividendBars: HistoricalBar[];
+  };
+}
+
+const DIVIDEND_CANDIDATES: Array<{ thscode: string; name: string }> = [
+  { thscode: 'H30269.CSI', name: '红利低波' },
+  { thscode: 'H30269.SH', name: '红利低波' },
+  { thscode: '930955.CSI', name: '红利低波100' },
+  { thscode: '000922.CSI', name: '中证红利' },
+  { thscode: '000922.SH', name: '中证红利' },
+  { thscode: '399324.SZ', name: '深证红利' },
+  { thscode: '000015.SH', name: '上证红利' },
+];
+
+async function fetchStyleRatioHistory(
+  apiKey: string,
+  endMs: number
+): Promise<RawMarketBundle['styleRatioInput']> {
+  const start5y = endMs - 1825 * 86400 * 1000;
+  const parseBars = (series: any): HistoricalBar[] =>
+    (series?.item || [])
+      .map((b: any) => ({
+        date: formatDateFromMs(b.date_ms),
+        dateMs: b.date_ms,
+        open: round(b.open_price ?? 0, 2),
+        high: round(b.high_price ?? 0, 2),
+        low: round(b.low_price ?? 0, 2),
+        close: round(b.close_price ?? 0, 2),
+        volume: b.volume ?? 0,
+        turnoverYi: round((b.turnover ?? 0) / 1e8, 1),
+      }))
+      .filter((b: HistoricalBar) => b.close > 0);
+
+  const codes = ['399006.SZ', ...DIVIDEND_CANDIDATES.map((c) => c.thscode)].join(',');
+  try {
+    const res = await fuyaoGet(
+      `/api/a-share-index/prices/historical-batch?thscodes=${codes}&interval=1d&start=${start5y}&end=${endMs}`,
+      apiKey
+    );
+    const byCode = new Map<string, HistoricalBar[]>();
+    for (const s of res?.item || []) {
+      const bars = parseBars(s);
+      if (bars.length > 0) byCode.set(String(s.thscode || '').toUpperCase(), bars);
+    }
+    const growthBars = byCode.get('399006.SZ') || [];
+    if (growthBars.length >= 60) {
+      for (const cand of DIVIDEND_CANDIDATES) {
+        const divBars = byCode.get(cand.thscode.toUpperCase());
+        if (divBars && divBars.length >= 60) {
+          console.log(`[styleRatio] 匹配指数: 创业板指(${growthBars.length}日) / ${cand.name}(${cand.thscode}, ${divBars.length}日)`);
+          return {
+            growthCode: '399006.SZ',
+            growthName: '创业板指',
+            growthBars,
+            dividendCode: cand.thscode,
+            dividendName: cand.name,
+            dividendBars: divBars,
+          };
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[styleRatio] 批量历史拉取失败，尝试单码探测:', err instanceof Error ? err.message : err);
+  }
+
+  // Fallback: fetch growth & candidates individually so one unsupported code can't break the whole batch
+  try {
+    const gRes = await fuyaoGet(
+      `/api/a-share-index/prices/historical-batch?thscodes=399006.SZ&interval=1d&start=${start5y}&end=${endMs}`,
+      apiKey
+    );
+    const growthBars = parseBars(gRes?.item?.[0]);
+    if (growthBars.length < 60) return undefined;
+
+    for (const cand of DIVIDEND_CANDIDATES) {
+      try {
+        const dRes = await fuyaoGet(
+          `/api/a-share-index/prices/historical-batch?thscodes=${cand.thscode}&interval=1d&start=${start5y}&end=${endMs}`,
+          apiKey
+        );
+        const divBars = parseBars(dRes?.item?.[0]);
+        if (divBars.length >= 60) {
+          console.log(`[styleRatio] 单码匹配成功: 创业板指(${growthBars.length}日) / ${cand.name}(${cand.thscode}, ${divBars.length}日)`);
+          return {
+            growthCode: '399006.SZ',
+            growthName: '创业板指',
+            growthBars,
+            dividendCode: cand.thscode,
+            dividendName: cand.name,
+            dividendBars: divBars,
+          };
+        }
+      } catch {
+        // try next official candidate
+      }
+    }
+  } catch {
+    // ignore cleanly
+  }
+  return undefined;
 }
 
 function formatDateFromMs(ms: number): string {
@@ -195,6 +302,12 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     bars: sh?.history || [],
     topK: 10,
   });
+  if (bundle.styleRatioInput) {
+    const ratio = computeGrowthDividendRatio(bundle.styleRatioInput);
+    if (ratio) {
+      decisionInsights.styleRatio = ratio;
+    }
+  }
   decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
     marketSentiment,
     limitStats: bundle.limitStats,
@@ -246,7 +359,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   const endMs = Date.now();
   const startMs = endMs - 420 * 86400 * 1000;
 
-  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, lbPool, ladderRes, lhbRes, hotRes, abnRes] =
+  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, lbPool, ladderRes, lhbRes, hotRes, abnRes, styleRatioInput] =
     await Promise.all([
       fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${codes}`, apiKey),
       fuyaoGet(
@@ -262,6 +375,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
       fuyaoGet(`/api/a-share/special-data/dragon-tiger-list?page_size=30`, apiKey),
       fuyaoGet(`/api/a-share/special-data/hot-stock-list`, apiKey),
       fuyaoGet(`/api/a-share/special-data/abnormal-monitor-list`, apiKey).catch(() => ({ item: [] })),
+      fetchStyleRatioHistory(apiKey, endMs).catch(() => undefined),
     ]);
 
   // Collect active stock codes for reverse concept/industry mapping and anomaly reasons
@@ -642,6 +756,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     abnormalMonitors,
     sectorHistoryMap,
     prevStockSnapshots,
+    styleRatioInput,
   };
 }
 
@@ -659,6 +774,7 @@ function finalizeOverview(payload: MarketOverviewPayload): MarketOverviewPayload
       sectorRotation: payload.decisionInsights.sectorRotation,
       limitDownStructure: payload.decisionInsights.limitDownStructure,
       smartMoney: payload.decisionInsights.smartMoney,
+      historicalAnalogs: payload.decisionInsights.historicalAnalogs,
     });
   }
   return payload;

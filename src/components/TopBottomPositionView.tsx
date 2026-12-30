@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type {
   DecisionInsightsPayload,
+  GrowthDividendRatioSummary,
   IndexTopBottomAnalysis,
   PricePositionZone,
   StyleSpreadPair,
@@ -298,6 +299,155 @@ function SpreadSparkline({ pair }: { pair: StyleSpreadPair }) {
       <line x1={padX} y1={zeroY} x2={W - padX} y2={zeroY} stroke="#CBD5E1" strokeDasharray="3 3" strokeWidth="1" />
       <path d={path} fill="none" stroke={stroke} strokeWidth="1.8" strokeLinejoin="round" />
       <circle cx={xOf(pts.length - 1)} cy={yOf(lastVal)} r="2.8" fill={stroke} />
+    </svg>
+  );
+}
+
+function StyleRatioChart({ ratio }: { ratio: GrowthDividendRatioSummary }) {
+  const pts = ratio.series;
+  if (pts.length < 2) {
+    return (
+      <div className="h-[260px] flex items-center justify-center text-sm text-slate-400">
+        历史比值样本不足，暂无法绘制走势通道
+      </div>
+    );
+  }
+  const W = 760;
+  const H = 290;
+  const padL = 56;
+  const padR = 72;
+  const padT = 20;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const vals: number[] = [];
+  for (const p of pts) {
+    vals.push(p.ratio, p.upper2Sd, p.lower2Sd, p.mean);
+    if (p.ma60 !== null) vals.push(p.ma60);
+  }
+  const rawMin = Math.min(...vals);
+  const rawMax = Math.max(...vals);
+  const margin = (rawMax - rawMin || 0.05) * 0.08;
+  const minY = Math.max(0, rawMin - margin);
+  const maxY = rawMax + margin;
+  const spanY = maxY - minY || 0.1;
+
+  const xOf = (i: number) => padL + (i / (pts.length - 1)) * plotW;
+  const yOf = (v: number) => padT + (1 - (v - minY) / spanY) * plotH;
+
+  const sd1Top = yOf(pts[0].upper1Sd);
+  const sd1Bot = yOf(pts[0].lower1Sd);
+  const sd2Top = yOf(pts[0].upper2Sd);
+  const sd2Bot = yOf(pts[0].lower2Sd);
+  const meanY = yOf(pts[0].mean);
+
+  const ratioPath = pts
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(p.ratio).toFixed(1)}`)
+    .join(' ');
+  const ma60Pts: string[] = [];
+  pts.forEach((p, i) => {
+    if (p.ma60 !== null) ma60Pts.push(`${ma60Pts.length === 0 ? 'M' : 'L'} ${xOf(i).toFixed(1)},${yOf(p.ma60).toFixed(1)}`);
+  });
+  const ma60Path = ma60Pts.join(' ');
+
+  const yTicks = Array.from({ length: 5 }, (_, i) => minY + (spanY * i) / 4);
+  const xTickIdxs = [0, Math.floor((pts.length - 1) / 4), Math.floor((pts.length - 1) / 2), Math.floor(((pts.length - 1) * 3) / 4), pts.length - 1];
+
+  let hiIdx = 0;
+  let loIdx = 0;
+  for (let i = 1; i < pts.length; i++) {
+    if (pts[i].ratio > pts[hiIdx].ratio) hiIdx = i;
+    if (pts[i].ratio < pts[loIdx].ratio) loIdx = i;
+  }
+  const lastIdx = pts.length - 1;
+  const lastX = xOf(lastIdx);
+  const lastY = yOf(pts[lastIdx].ratio);
+
+  return (
+    <svg
+      viewBox={`0 0 ${W} ${H}`}
+      className="w-full h-auto block"
+      role="img"
+      aria-label={`${ratio.growthName} 除以 ${ratio.dividendName} 历史比值与正负标准差通道`}
+    >
+      {/* ±1σ band */}
+      <rect x={padL} y={Math.min(sd1Top, sd1Bot)} width={plotW} height={Math.max(1, Math.abs(sd1Bot - sd1Top))} fill="#3B82F6" fillOpacity="0.08" />
+
+      {/* Horizontal grid */}
+      {yTicks.map((val, idx) => {
+        const py = yOf(val);
+        return (
+          <g key={idx}>
+            <line x1={padL} y1={py} x2={W - padR} y2={py} stroke="#F1F5F9" strokeWidth="1" />
+            <text x={padL - 8} y={py + 4} textAnchor="end" className="font-mono fill-slate-400" fontSize="10.5">
+              {val.toFixed(3)}
+            </text>
+          </g>
+        );
+      })}
+
+      {/* Reference lines */}
+      <line x1={padL} y1={sd2Top} x2={W - padR} y2={sd2Top} stroke="#C81E1E" strokeWidth="1.1" strokeDasharray="4 4" />
+      <text x={W - padR + 6} y={sd2Top + 3.5} className="font-mono fill-[#C81E1E]" fontSize="10">+2σ 极高</text>
+
+      <line x1={padL} y1={sd1Top} x2={W - padR} y2={sd1Top} stroke="#D97706" strokeWidth="0.9" strokeDasharray="3 3" strokeOpacity="0.7" />
+      <text x={W - padR + 6} y={sd1Top + 3.5} className="font-mono fill-[#B45309]" fontSize="9.5">+1σ</text>
+
+      <line x1={padL} y1={meanY} x2={W - padR} y2={meanY} stroke="#64748B" strokeWidth="1" strokeDasharray="5 3" />
+      <text x={W - padR + 6} y={meanY + 3.5} className="font-mono fill-slate-600" fontSize="10">均值 {ratio.meanRatio.toFixed(3)}</text>
+
+      <line x1={padL} y1={sd1Bot} x2={W - padR} y2={sd1Bot} stroke="#0E7C5A" strokeWidth="0.9" strokeDasharray="3 3" strokeOpacity="0.7" />
+      <text x={W - padR + 6} y={sd1Bot + 3.5} className="font-mono fill-[#0E7C5A]" fontSize="9.5">-1σ</text>
+
+      <line x1={padL} y1={sd2Bot} x2={W - padR} y2={sd2Bot} stroke="#065F46" strokeWidth="1.1" strokeDasharray="4 4" />
+      <text x={W - padR + 6} y={sd2Bot + 3.5} className="font-mono fill-[#065F46]" fontSize="10">-2σ 极低</text>
+
+      {/* MA60 */}
+      {ma60Path && <path d={ma60Path} fill="none" stroke="#D97706" strokeWidth="1.3" strokeOpacity="0.85" />}
+
+      {/* Main Ratio Line */}
+      <path d={ratioPath} fill="none" stroke="#0F172A" strokeWidth="2" strokeLinejoin="round" />
+
+      {/* Historical High & Low Markers */}
+      <circle cx={xOf(hiIdx)} cy={yOf(pts[hiIdx].ratio)} r="3.5" fill="#C81E1E" />
+      <text x={Math.min(W - padR - 4, Math.max(padL + 4, xOf(hiIdx)))} y={Math.max(padT + 10, yOf(pts[hiIdx].ratio) - 7)} textAnchor="middle" className="font-mono fill-[#C81E1E]" fontSize="9.5">
+        高 {pts[hiIdx].ratio.toFixed(3)}
+      </text>
+
+      <circle cx={xOf(loIdx)} cy={yOf(pts[loIdx].ratio)} r="3.5" fill="#065F46" />
+      <text x={Math.min(W - padR - 4, Math.max(padL + 4, xOf(loIdx)))} y={Math.min(H - padB - 4, yOf(pts[loIdx].ratio) + 13)} textAnchor="middle" className="font-mono fill-[#065F46]" fontSize="9.5">
+        低 {pts[loIdx].ratio.toFixed(3)}
+      </text>
+
+      {/* Current point */}
+      <circle cx={lastX} cy={lastY} r="5" fill="#1D4ED8" stroke="#FFFFFF" strokeWidth="1.6" />
+      <text
+        x={lastX - 8}
+        y={lastY + 16}
+        textAnchor="end"
+        className="font-mono fill-[#1D4ED8] font-semibold"
+        fontSize="10.5"
+        stroke="#FFFFFF"
+        strokeWidth="3.5"
+        paintOrder="stroke"
+      >
+        现 {ratio.currentRatio.toFixed(3)}
+      </text>
+
+      {/* X ticks */}
+      {xTickIdxs.map((idx, k) => (
+        <text
+          key={`${idx}-${k}`}
+          x={xOf(idx)}
+          y={H - 12}
+          textAnchor={k === 0 ? 'start' : k === xTickIdxs.length - 1 ? 'end' : 'middle'}
+          className="font-mono fill-slate-400"
+          fontSize="10"
+        >
+          {pts[idx].date}
+        </text>
+      ))}
     </svg>
   );
 }
@@ -860,6 +1010,185 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
           </section>
         </div>
       )}
+
+      {/* Row 5.5: ChiNext / Dividend Low-Vol Historical Ratio Top/Bottom Prediction */}
+      {decisionInsights?.styleRatio && (() => {
+        const sr = decisionInsights.styleRatio;
+        const stageTone =
+          sr.zoneKey === 'low'
+            ? 'bg-[#ECFDF5] border-[#A7F3D0] text-[#065F46]'
+            : sr.zoneKey === 'high'
+              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#991B1B]'
+              : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]';
+        const pctTone =
+          sr.percentileAll <= 25
+            ? 'text-[#065F46]'
+            : sr.percentileAll >= 75
+              ? 'text-[#C81E1E]'
+              : 'text-slate-900';
+        return (
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    {sr.growthName} / {sr.dividendName} 历史比值与顶底预测
+                  </h3>
+                  <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-sm border ${stageTone}`}>
+                    {sr.stageLabel} · {sr.predictionLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">
+                  区间 {sr.startDate} 至 {sr.latestDate}（共 {sr.lookbackDays} 个共同交易日）· 对比基准：{sr.growthCode} / {sr.dividendCode}
+                </p>
+              </div>
+              <div className="text-right font-mono tabular-nums shrink-0">
+                <div className="text-[11px] font-sans text-slate-500">当前比值</div>
+                <div className="text-xl font-bold text-slate-900 leading-tight">
+                  {sr.currentRatio.toFixed(3)}
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 space-y-5">
+              {/* KPI Strip */}
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">全区间分位</div>
+                  <div className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${pctTone}`}>
+                    {sr.percentileAll.toFixed(1)}%
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">250日 {sr.percentile250d.toFixed(0)}%</div>
+                </div>
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">Z-Score 偏离</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                    {sr.zScoreAll >= 0 ? '+' : ''}{sr.zScoreAll.toFixed(2)}σ
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">均值 {sr.meanRatio.toFixed(3)}</div>
+                </div>
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">20日 / 60日变化</div>
+                  <div className={`text-base font-mono font-semibold tabular-nums mt-0.5 ${getPctColorClass(sr.change20dPct)}`}>
+                    {sr.change20dPct >= 0 ? '+' : ''}{sr.change20dPct.toFixed(1)}%
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    60日 {sr.change60dPct >= 0 ? '+' : ''}{sr.change60dPct.toFixed(1)}%
+                  </div>
+                </div>
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">60日均线比值</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+                    {sr.ma60 !== null ? sr.ma60.toFixed(3) : '—'}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">
+                    当日 {sr.change1dPct >= 0 ? '+' : ''}{sr.change1dPct.toFixed(2)}%
+                  </div>
+                </div>
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">历史极高</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-[#C81E1E] mt-0.5">
+                    {sr.highRatio.toFixed(3)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">{sr.highDate}</div>
+                </div>
+                <div className="p-3 rounded-md bg-slate-50 border border-slate-100">
+                  <div className="text-[10.5px] text-slate-500">历史极低</div>
+                  <div className="text-base font-mono font-semibold tabular-nums text-[#065F46] mt-0.5">
+                    {sr.lowRatio.toFixed(3)}
+                  </div>
+                  <div className="text-[10px] text-slate-400 font-mono">{sr.lowDate}</div>
+                </div>
+              </div>
+
+              {/* Chart + Verdict/Forward Stats */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-stretch">
+                <div className="xl:col-span-8 border border-slate-100 rounded-md p-3.5 bg-white space-y-2">
+                  <StyleRatioChart ratio={sr} />
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] text-slate-500 px-2">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 bg-[#0F172A] inline-block" /> 比值曲线
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 bg-[#D97706] inline-block" /> MA60
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-2 bg-blue-500/15 border border-blue-200 inline-block" /> ±1σ 常态带
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-[#1D4ED8] inline-block" /> 当前位置
+                    </span>
+                  </div>
+                </div>
+
+                <div className="xl:col-span-4 flex flex-col justify-between gap-3">
+                  <div className="p-3.5 rounded-md bg-slate-50 border border-slate-200/80 space-y-2">
+                    <div className="text-xs font-semibold text-slate-900">历史同区间后续胜率回测（无前视偏差）</div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      仅回看历史上滚动 250 日分位同处「{sr.zoneLabel}」的样本，观察后续成长相对{sr.dividendName}的胜率与收益。
+                    </p>
+                    <div className="space-y-2 pt-1">
+                      {sr.forwardStats.map((fs) => {
+                        const winColor =
+                          fs.ratioUpWinRatePct >= 60
+                            ? 'text-[#C81E1E]'
+                            : fs.ratioUpWinRatePct <= 40
+                              ? 'text-[#0E7C5A]'
+                              : 'text-[#B45309]';
+                        return (
+                          <div key={fs.horizonDays} className="p-2.5 rounded-md bg-white border border-slate-200/80 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold text-slate-800 font-mono">T+{fs.horizonDays}</span>
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                样本 {fs.sampleCount}（{fs.clusterCount}段）
+                              </span>
+                            </div>
+                            {fs.sampleCount > 0 ? (
+                              <>
+                                <div className="mt-1 flex items-center justify-between">
+                                  <span className="text-slate-500">成长跑赢概率</span>
+                                  <span className={`font-mono font-semibold tabular-nums ${winColor}`}>
+                                    {fs.ratioUpWinRatePct.toFixed(0)}%
+                                  </span>
+                                </div>
+                                <div className="mt-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                  <div
+                                    className={fs.ratioUpWinRatePct >= 55 ? 'h-full bg-[#C81E1E]' : fs.ratioUpWinRatePct <= 45 ? 'h-full bg-[#0E7C5A]' : 'h-full bg-[#D97706]'}
+                                    style={{ width: `${Math.min(100, Math.max(0, fs.ratioUpWinRatePct))}%` }}
+                                  />
+                                </div>
+                                <div className="mt-1.5 flex justify-between font-mono tabular-nums text-[10.5px]">
+                                  <span className={getPctColorClass(fs.avgGrowthReturnPct)}>
+                                    创 {fs.avgGrowthReturnPct >= 0 ? '+' : ''}{fs.avgGrowthReturnPct.toFixed(1)}%
+                                  </span>
+                                  <span className={getPctColorClass(fs.avgDividendReturnPct)}>
+                                    红 {fs.avgDividendReturnPct >= 0 ? '+' : ''}{fs.avgDividendReturnPct.toFixed(1)}%
+                                  </span>
+                                  <span className={getPctColorClass(fs.avgRatioChangePct)}>
+                                    比 {fs.avgRatioChangePct >= 0 ? '+' : ''}{fs.avgRatioChangePct.toFixed(1)}%
+                                  </span>
+                                </div>
+                              </>
+                            ) : (
+                              <div className="mt-1 text-slate-400">暂无同区间成熟样本</div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-md border border-slate-200 bg-slate-50/60 space-y-1.5 text-xs leading-relaxed">
+                    <div className="text-slate-700">{sr.summary}</div>
+                    <div className="font-medium text-slate-900">{sr.actionHint}</div>
+                    <div className="text-[10.5px] text-slate-400">仅供参考，历史统计不代表未来表现，不提供任何建议。</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+      })()}
 
       {/* Row 6: Walk-Forward Historical Signal Backtest */}
       {decisionInsights && (

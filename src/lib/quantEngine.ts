@@ -931,6 +931,13 @@ export function buildDingTalkMarkdown(
       `- **历史相似盘面（Top${a.matchCount}/${a.lookbackBars}日）**：T+1 胜率 **${a.horizons[0].winRatePct}%**（均 ${a.horizons[0].avgReturnPct >= 0 ? '+' : ''}${a.horizons[0].avgReturnPct}%）｜ T+3 胜率 **${a.horizons[1].winRatePct}%** ｜ T+5 胜率 **${a.horizons[2].winRatePct}%**（均 ${a.horizons[2].avgReturnPct >= 0 ? '+' : ''}${a.horizons[2].avgReturnPct}%）→ **${a.biasLabel}**`
     );
   }
+  if (di?.styleRatio) {
+    const sr = di.styleRatio;
+    const t60 = sr.forwardStats.find((s) => s.horizonDays === 60);
+    flowLines.push(
+      `- **${sr.growthName}/${sr.dividendName}比值顶底**：**${sr.currentRatio.toFixed(3)}**（${sr.percentileAll.toFixed(0)}%分位 / Z=${sr.zScoreAll >= 0 ? '+' : ''}${sr.zScoreAll.toFixed(2)}σ）→ **${sr.stageLabel} · ${sr.predictionLabel}**${t60 && t60.sampleCount > 0 ? `（历史同类T+60成长跑赢率 ${t60.ratioUpWinRatePct.toFixed(0)}%）` : ''}`
+    );
+  }
 
   return [
     `### ${title}`,

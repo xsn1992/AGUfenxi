@@ -683,6 +683,72 @@ export interface HistoricalAnalogSummary {
   summary: string;
 }
 
+export type StyleRatioStage =
+  | 'extreme_growth_bottom'
+  | 'growth_low'
+  | 'balanced'
+  | 'growth_high'
+  | 'extreme_growth_top';
+
+export interface StyleRatioPoint {
+  date: string;
+  ratio: number;
+  ma60: number | null;
+  mean: number;
+  upper1Sd: number;
+  lower1Sd: number;
+  upper2Sd: number;
+  lower2Sd: number;
+  growthClose: number;
+  dividendClose: number;
+}
+
+export interface StyleRatioForwardStat {
+  horizonDays: number;
+  sampleCount: number;
+  clusterCount: number;
+  ratioUpWinRatePct: number; // % of times ChiNext outperformed Dividend Low-Vol
+  avgRatioChangePct: number;
+  avgGrowthReturnPct: number;
+  avgDividendReturnPct: number;
+}
+
+export interface GrowthDividendRatioSummary {
+  growthCode: string;
+  growthName: string;
+  dividendCode: string;
+  dividendName: string;
+  latestDate: string;
+  latestGrowthClose: number;
+  latestDividendClose: number;
+  currentRatio: number;
+  change1dPct: number;
+  change20dPct: number;
+  change60dPct: number;
+  percentileAll: number; // 0..100 over lookbackDays
+  percentile250d: number;
+  percentile60d: number;
+  zScoreAll: number;
+  meanRatio: number;
+  stdRatio: number;
+  ma60: number | null;
+  highRatio: number;
+  highDate: string;
+  lowRatio: number;
+  lowDate: string;
+  lookbackDays: number;
+  startDate: string;
+  stage: StyleRatioStage;
+  stageLabel: string;
+  predictionLabel: string;
+  zoneKey: 'low' | 'mid' | 'high';
+  zoneLabel: string;
+  summary: string;
+  actionHint: string;
+  forwardStats: StyleRatioForwardStat[];
+  series: StyleRatioPoint[];
+}
+
 export interface DecisionInsightsPayload {
   backtest: SignalBacktestSummary;
   consensus: CrossIndexConsensus;
@@ -701,6 +767,7 @@ export interface DecisionInsightsPayload {
   moneyFlowSlopes?: MoneyFlowSlopeSummary;
   leaderDivergence?: LeaderDivergenceSummary;
   historicalAnalogs?: HistoricalAnalogSummary;
+  styleRatio?: GrowthDividendRatioSummary;
 }
 
 export interface MarketOverviewPayload {
