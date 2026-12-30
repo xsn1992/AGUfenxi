@@ -55,7 +55,13 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
               )}
             </div>
             <h2 className="text-xl font-semibold tracking-tight text-slate-900">
-              {forecast.overallBias} · 建议总仓位 {forecast.recommendedPositionPct}
+              {forecast.overallBias} · 综合建议总仓位{' '}
+              {decisionInsights?.executiveDecision?.positionModel?.band || forecast.recommendedPositionPct}
+              {decisionInsights?.executiveDecision?.positionModel && (
+                <span className="text-sm font-normal text-slate-500 ml-1.5 tabular-nums">
+                  （基准 {decisionInsights.executiveDecision.positionModel.centerPct}%）
+                </span>
+              )}
             </h2>
             <p className="text-sm text-slate-600 leading-relaxed">
               {marketSentiment.summary} {marketSentiment.advice}
@@ -176,7 +182,7 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
                 )}
               </div>
               <div className="flex items-center gap-2 text-xs shrink-0">
-                <span className="text-slate-500">收敛后总仓位上限</span>
+                <span className="text-slate-500">综合建议总仓位</span>
                 <span className="font-mono font-semibold text-slate-900 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-sm">
                   {exec.effectivePositionBand}
                 </span>
@@ -184,6 +190,11 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
             </div>
 
             <p className="text-xs text-slate-700 leading-relaxed">{exec.coreThesis}</p>
+            {exec.positionModel && (
+              <div className="text-[11px] font-mono text-slate-500 bg-slate-50/90 border border-slate-200/70 rounded-md px-3 py-1.5">
+                仓位合成口径：{exec.positionModel.formulaNote}
+              </div>
+            )}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-100">
               <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3">

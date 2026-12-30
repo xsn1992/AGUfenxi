@@ -6,7 +6,7 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { getMarketOverview } from './server/fuyaoClient';
 import { generateGeminiDeepReport } from './server/geminiAnalyzer';
-import { sendDingTalkMarkdown, uploadChartsToDingTalkMedia } from './server/dingtalk';
+import { sendDingTalkMarkdown, sendDingTalkText, uploadChartsToDingTalkMedia } from './server/dingtalk';
 import {
   renderAllReportCharts,
   renderChartPng,
@@ -26,8 +26,10 @@ import {
 } from './server/storage';
 import {
   buildDefaultAnalysisReport,
+  buildDouyinSummary200,
   evaluateTradingDayPushGuard,
   getBeijingParts,
+  sanitizeDouyinCopy,
   validateDingTalkWebhook,
 } from './src/lib/quantEngine';
 import {
@@ -210,6 +212,13 @@ async function runDailyPipeline(params: {
         title: report.headline,
         markdown: report.dingtalkMarkdown,
       });
+      const douyinCopy = sanitizeDouyinCopy(report.douyinSummary200 || buildDouyinSummary200(overview));
+      await new Promise((r) => setTimeout(r, 1000));
+      await sendDingTalkText({
+        webhookUrl: creds.webhookUrl,
+        keyword: creds.keyword,
+        content: douyinCopy,
+      });
       const groups = [
         { title: `${overview.tradeDate} ${creds.keyword}图解（1/3）`, items: uploaded.slice(0, 3) },
         { title: `${overview.tradeDate} ${creds.keyword}图解（2/3）`, items: uploaded.slice(3, 6) },
@@ -230,7 +239,7 @@ async function runDailyPipeline(params: {
           ].join('\n'),
         });
       }
-      detailMsg = `${sendRes.message}（media_id 直传 6 张横图 + 抖音 6 合 1 高清竖版长图）`;
+      detailMsg = `${sendRes.message}（含独立抖音纯文本 + media_id 直传 6 张横图 + 抖音 6 合 1 高清竖版长图）`;
     } catch (err) {
       console.warn('media_id 直传失败，回退公网 URL 模式:', err instanceof Error ? err.message : err);
     }
@@ -249,11 +258,19 @@ async function runDailyPipeline(params: {
       title: report.headline,
       markdown: imgResult.finalMarkdown,
     });
+    const douyinCopy = sanitizeDouyinCopy(report.douyinSummary200 || buildDouyinSummary200(overview));
+    await new Promise((r) => setTimeout(r, 1000));
+    const dyRes = await sendDingTalkText({
+      webhookUrl: creds.webhookUrl,
+      keyword: creds.keyword,
+      content: douyinCopy,
+    });
+    const dyNote = dyRes.ok ? '已单独推送抖音纯文本' : `抖音纯文本发送提示：${dyRes.message}`;
     detailMsg = imgResult.reason
-      ? `${sendRes.message}（${imgResult.reason}）`
+      ? `${sendRes.message}（${dyNote}；${imgResult.reason}）`
       : imgResult.attached
-        ? `${sendRes.message}（已附六张横图 + 抖音 6 合 1 高清竖版长图）`
-        : sendRes.message;
+        ? `${sendRes.message}（${dyNote}；已附六张横图 + 抖音 6 合 1 高清竖版长图）`
+        : `${sendRes.message}（${dyNote}）`;
   }
 
   const logs = appendPushLog({
@@ -553,12 +570,46 @@ async function startServer() {
       const targetReport =
         reports.find((r) => r.id === body.reportId) || reports[0] || buildDefaultAnalysisReport(overview);
 
+      const mode = body.mode === 'douyin' ? 'douyin' : 'report';
+      const douyinCopy = sanitizeDouyinCopy(
+        typeof body.douyinText === 'string' && body.douyinText.trim()
+          ? body.douyinText.trim()
+          : targetReport.douyinSummary200 || buildDouyinSummary200(overview)
+      );
+
+      if (mode === 'douyin') {
+        const dyRes = await sendDingTalkText({
+          webhookUrl,
+          keyword,
+          content: douyinCopy,
+        });
+        const dyMsg = dyRes.ok
+          ? `${dyRes.message}（抖音独立纯文本 ${Array.from(douyinCopy).length}/200 字）`
+          : dyRes.message;
+        const logs = appendPushLog({
+          id: `push-dy-${Date.now()}`,
+          timestamp: new Date().toISOString(),
+          tradeDate: targetReport.tradeDate,
+          status: dyRes.ok ? 'success' : 'error',
+          message: dyMsg,
+          reportTitle: `${targetReport.tradeDate} 抖音独立文案`,
+          trigger: 'manual',
+        });
+        if (!dyRes.ok) {
+          res.status(400).json({ error: dyMsg, pushLogs: logs });
+          return;
+        }
+        res.json({ ok: true, message: dyMsg, attachedImages: false, pushLogs: logs });
+        return;
+      }
+
       const title =
         typeof body.title === 'string' && body.title.trim() ? body.title.trim() : targetReport.headline;
       const baseMarkdown =
         typeof body.markdown === 'string' && body.markdown.trim()
           ? body.markdown.trim()
           : targetReport.dingtalkMarkdown;
+      const includeDouyin = body.includeDouyin !== false;
 
       if (includeImages) {
         await renderAllReportCharts(overview, true);
@@ -578,11 +629,19 @@ async function startServer() {
         markdown: imgResult.finalMarkdown,
       });
 
-      const finalMsg = imgResult.reason
-        ? `${result.message}（${imgResult.reason}）`
-        : imgResult.attached
-          ? `${result.message}（已附带五张高清收评图）`
-          : result.message;
+      let dyNote = '';
+      if (result.ok && includeDouyin && douyinCopy) {
+        await new Promise((r) => setTimeout(r, 800));
+        const dyRes = await sendDingTalkText({
+          webhookUrl,
+          keyword,
+          content: douyinCopy,
+        });
+        dyNote = dyRes.ok ? '已单独推送抖音纯文本' : `抖音独立文案未送达：${dyRes.message}`;
+      }
+
+      const extraParts = [dyNote, imgResult.reason || (imgResult.attached ? '已附带六张高清收评图' : '')].filter(Boolean);
+      const finalMsg = extraParts.length > 0 ? `${result.message}（${extraParts.join('；')}）` : result.message;
 
       const logs = appendPushLog({
         id: `push-${Date.now()}`,

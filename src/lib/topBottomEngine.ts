@@ -641,8 +641,8 @@ export function buildTopBottomPayload(
         : '量能平稳';
 
   const summary = sh
-    ? `八大指数平均顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议整体参考仓位 ${recommendedTotalPositionBand}；全市场均量比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。上证指数现价 ${sh.lastPrice.toFixed(2)}（${sh.technicals.volumePriceLabel}/${sh.technicals.obvDivergenceLabel}，20日成本重心 ${sh.technicals.vwap20}），下方分批低吸区 ${sh.bottomAnchor} 以下，上方分批减仓区 ${sh.topAnchor} 以上。`
-    : `综合顶底风险分 ${avgRisk}/100（${overallStageLabel}），建议参考仓位 ${recommendedTotalPositionBand}；量能比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。`;
+    ? `八大指数平均顶底风险分 ${avgRisk}/100（${overallStageLabel}），纯估值锚点 ${recommendedTotalPositionBand}（总仓位以综合收敛口径为准）；全市场均量比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。上证指数现价 ${sh.lastPrice.toFixed(2)}（${sh.technicals.volumePriceLabel}/${sh.technicals.obvDivergenceLabel}，20日成本重心 ${sh.technicals.vwap20}），下方分批低吸区 ${sh.bottomAnchor} 以下，上方分批减仓区 ${sh.topAnchor} 以上。`
+    : `综合顶底风险分 ${avgRisk}/100（${overallStageLabel}），纯估值锚点 ${recommendedTotalPositionBand}（总仓位以综合收敛口径为准）；量能比 ${avgVolRatio.toFixed(2)}（${overallVolumeLabel}）。`;
 
   return {
     tradeDate,

@@ -207,6 +207,7 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     sectorRotation: decisionInsights.sectorRotation,
     limitDownStructure: decisionInsights.limitDownStructure,
     smartMoney: decisionInsights.smartMoney,
+    historicalAnalogs: decisionInsights.historicalAnalogs,
   });
 
   return {

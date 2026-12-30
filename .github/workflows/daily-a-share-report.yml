@@ -1,9 +1,9 @@
 name: Daily A-Share Post-Market Push (18:00 CST)
 
 on:
-  schedule:
-    # UTC 10:11 = 北京时间 18:11（避开整点队列拥堵，仅周一至周五执行；脚本内另含法定节假日/交易日校验）
-    - cron: '11 10 * * 1-5'
+  # 由 cron-job.org 在工作日北京时间 18:00 准时调用 workflow_dispatch 触发；
+  # 脚本内置 A 股交易日校验（evaluateTradingDayPushGuard），周末及法定节假日自动跳过。
+  # 移除 GitHub 原生 schedule，避免整点队列延迟到凌晨或同日重复推送。
   workflow_dispatch:
 
 permissions:

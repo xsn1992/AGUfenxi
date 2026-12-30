@@ -3,6 +3,7 @@ import type {
   DragonTigerStock,
   EmotionCycleMetrics,
   ExecutiveDecisionSignal,
+  HistoricalAnalogSummary,
   HistoricalBar,
   IndexRaw,
   LimitDownStock,
@@ -18,6 +19,7 @@ import type {
   TomorrowForecast,
   TopBottomPayload,
   TrendRiskSwitch,
+  UnifiedPositionModel,
 } from '../types/market';
 
 function round(val: number, digits = 2): number {
@@ -538,6 +540,7 @@ export function computeExecutiveDecisionSignal(params: {
   sectorRotation?: SectorRotationSummary;
   limitDownStructure?: LimitDownStructure;
   smartMoney?: SmartMoneySummary;
+  historicalAnalogs?: HistoricalAnalogSummary;
 }): ExecutiveDecisionSignal {
   const {
     marketSentiment,
@@ -551,6 +554,7 @@ export function computeExecutiveDecisionSignal(params: {
     sectorRotation,
     limitDownStructure,
     smartMoney,
+    historicalAnalogs,
   } = params;
 
   const primary =
@@ -593,13 +597,64 @@ export function computeExecutiveDecisionSignal(params: {
     }
   }
 
-  // Reconcile theoretical position band against trend/volatility risk cap
+  // Single-source-of-truth unified position band reconciling:
+  // 1) short-term emotion anchor (forecast.recommendedPositionPct)
+  // 2) medium-term valuation/mean-reversion anchor (topBottom.recommendedTotalPositionPct)
+  // 3) historical analog tilt (-5 / 0 / +5)
+  // 4) trend & ATR volatility hard cap (riskCap)
   const bandNums = forecast.recommendedPositionPct.match(/\d+/g)?.map(Number) || [];
-  const rawHigh = bandNums.length >= 2 ? bandNums[1] : bandNums[0] ?? 60;
-  const effectivePositionBand =
-    rawHigh > riskCap
-      ? `≤ ${riskCap}%（原模型 ${forecast.recommendedPositionPct}，已按${trendRisk?.modeLabel ?? '风控'}收敛）`
-      : forecast.recommendedPositionPct;
+  const emotionAnchorPct =
+    bandNums.length >= 2
+      ? Math.round((bandNums[0] + bandNums[1]) / 2)
+      : bandNums[0] ?? 45;
+  const valuationAnchorPct = Number.isFinite(topBottom.recommendedTotalPositionPct)
+    ? Math.round(topBottom.recommendedTotalPositionPct)
+    : emotionAnchorPct;
+  const wEmotion = trendMode === 'defense' ? 0.6 : trendMode === 'tailwind' ? 0.45 : 0.5;
+  const wValuation = 1 - wEmotion;
+  const analogTiltPct =
+    historicalAnalogs && historicalAnalogs.matchCount > 0
+      ? historicalAnalogs.bias === 'bull'
+        ? 5
+        : historicalAnalogs.bias === 'bear'
+          ? -5
+          : 0
+      : 0;
+  const rawComposite = emotionAnchorPct * wEmotion + valuationAnchorPct * wValuation + analogTiltPct;
+  const cappedByRisk = rawComposite > riskCap || Math.max(emotionAnchorPct, valuationAnchorPct) > riskCap;
+  const high =
+    rawComposite >= riskCap
+      ? Math.max(15, riskCap)
+      : clamp(Math.round((rawComposite + 5) / 5) * 5, 15, Math.max(15, riskCap));
+  const low = clamp(high - 10, 10, high - 5);
+  const centerPct = Math.round((low + high) / 2);
+  const unifiedBand = `${low}% - ${high}%`;
+
+  const formulaParts = [
+    `短线情绪 ${emotionAnchorPct}%×${Math.round(wEmotion * 100)}%`,
+    `顶底估值 ${valuationAnchorPct}%×${Math.round(wValuation * 100)}%`,
+    analogTiltPct !== 0 ? `相似盘面 ${analogTiltPct > 0 ? '+' : ''}${analogTiltPct}%` : '',
+  ].filter(Boolean);
+  const formulaNote = cappedByRisk
+    ? `${formulaParts.join(' + ')} → 受${trendRisk?.modeLabel ?? '趋势风控'}上限 ≤${riskCap}% 收敛为 ${unifiedBand}`
+    : `${formulaParts.join(' + ')} → 综合建议 ${unifiedBand}（风控上限 ≤${riskCap}%）`;
+
+  const positionModel: UnifiedPositionModel = {
+    band: unifiedBand,
+    centerPct,
+    emotionAnchorPct,
+    emotionBand: forecast.recommendedPositionPct,
+    valuationAnchorPct,
+    valuationBand: topBottom.recommendedTotalPositionBand,
+    riskCapPct: riskCap,
+    analogTiltPct,
+    cappedByRisk,
+    formulaNote,
+  };
+
+  const effectivePositionBand = cappedByRisk
+    ? `${unifiedBand}（上限 ≤ ${riskCap}%）`
+    : unifiedBand;
 
   const crowdedSet = new Set(sectorRotation?.crowdedSectors || []);
   const focusDirections = sectors
@@ -653,6 +708,7 @@ export function computeExecutiveDecisionSignal(params: {
     signal,
     signalLabel,
     effectivePositionBand,
+    positionModel,
     hasConflict,
     conflictTitle,
     coreThesis,

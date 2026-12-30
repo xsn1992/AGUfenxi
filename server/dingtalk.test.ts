@@ -6,6 +6,7 @@ import path from 'node:path';
 import {
   getDingTalkAppAccessToken,
   sendDingTalkMarkdown,
+  sendDingTalkText,
   uploadChartsToDingTalkMedia,
   uploadDingTalkImageMedia,
 } from './dingtalk';
@@ -163,5 +164,40 @@ test('uploadDingTalkImageMedia and uploadChartsToDingTalkMedia normalize @media_
   } finally {
     globalThis.fetch = originalFetch;
     fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('sendDingTalkText sends clean plain-text message without markdown wrappers', async () => {
+  const originalFetch = globalThis.fetch;
+  const payloads: Array<{ msgtype: string; text?: { content: string } }> = [];
+  globalThis.fetch = (async (_url, init) => {
+    payloads.push(JSON.parse(String(init?.body ?? '{}')));
+    return new Response(JSON.stringify({ errcode: 0, errmsg: 'ok' }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }) as typeof fetch;
+
+  try {
+    const cleanCopy = '【12月30日收评】上证平稳震荡，情绪中性。 仅供参考，不提供任何建议。';
+    const res1 = await sendDingTalkText({
+      webhookUrl: TEST_WEBHOOK,
+      keyword: '收评',
+      content: cleanCopy,
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(payloads[0].msgtype, 'text');
+    assert.equal(payloads[0].text?.content, cleanCopy);
+
+    const res2 = await sendDingTalkText({
+      webhookUrl: TEST_WEBHOOK,
+      keyword: '日报',
+      content: '市场缩量轮动。',
+    });
+    assert.equal(res2.ok, true);
+    assert.equal(payloads[1].msgtype, 'text');
+    assert.equal(payloads[1].text?.content, '【日报】市场缩量轮动。 仅供参考，不提供任何建议。');
+  } finally {
+    globalThis.fetch = originalFetch;
   }
 });

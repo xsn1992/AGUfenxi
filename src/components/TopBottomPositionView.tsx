@@ -351,9 +351,26 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
             <div className="text-xs text-slate-500">
               {data.tradeDate} · 多因子顶底位置与仓位分析（融合 MA20/60、布林带、RSI14、MACD、ATR、量价关系与情绪）
             </div>
-            <h2 className="text-lg font-semibold text-slate-900">
-              建议总仓位区间：{data.recommendedTotalPositionBand}（基准 {data.recommendedTotalPositionPct}%）
-            </h2>
+            {(() => {
+              const pm = decisionInsights?.executiveDecision?.positionModel;
+              return (
+                <>
+                  <h2 className="text-lg font-semibold text-slate-900">
+                    综合建议总仓位：{pm ? pm.band : data.recommendedTotalPositionBand}
+                    <span className="text-sm font-normal text-slate-500 ml-1.5 tabular-nums">
+                      （基准 {pm ? pm.centerPct : data.recommendedTotalPositionPct}%）
+                    </span>
+                  </h2>
+                  {pm && (
+                    <div className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200/80 rounded-md px-2.5 py-1.5 leading-relaxed">
+                      <span className="font-medium text-slate-800">与收盘总览已统一口径：</span>
+                      纯顶底估值锚点 <span className="font-mono">{pm.valuationBand}</span>（基准 {pm.valuationAnchorPct}%），已结合短线情绪 <span className="font-mono">{pm.emotionAnchorPct}%</span>
+                      {pm.analogTiltPct !== 0 ? `、历史相似 ${pm.analogTiltPct > 0 ? '+' : ''}${pm.analogTiltPct}%` : ''} 及趋势风控上限 <span className="font-mono">≤{pm.riskCapPct}%</span> 综合收敛。
+                    </div>
+                  )}
+                </>
+              );
+            })()}
             <p className="text-sm text-slate-600 leading-relaxed">{data.summary}</p>
           </div>
 
@@ -494,7 +511,7 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
                 {active.stageLabel} · {active.riskPositionScore}分
               </span>
               <div className="text-[11px] text-slate-500 mt-1">
-                参考仓位 <span className="font-mono font-semibold text-slate-900">{active.suggestedPositionBand}</span>
+                纯估值参考 <span className="font-mono font-semibold text-slate-900">{active.suggestedPositionBand}</span>
               </div>
             </div>
           </div>
@@ -638,7 +655,7 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
                 <th className="py-2.5 px-2 text-left font-medium whitespace-nowrap">阶段判断</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">低吸锚点</th>
                 <th className="py-2.5 px-2 text-right font-medium whitespace-nowrap">减仓锚点</th>
-                <th className="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">参考仓位</th>
+                <th className="py-2.5 pl-2 pr-5 text-right font-medium whitespace-nowrap">纯估值参考</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">

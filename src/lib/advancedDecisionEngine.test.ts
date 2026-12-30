@@ -432,6 +432,11 @@ test('computeExecutiveDecisionSignal reconciles emotion vs trend conflict and ca
   assert.equal(result.signalLabel, '轻指数重主线');
   assert.equal(result.hasConflict, true);
   assert.match(result.effectivePositionBand, /≤ 35%/);
+  assert.ok(result.positionModel, 'positionModel should be populated');
+  assert.equal(result.positionModel.riskCapPct, 35);
+  assert.equal(result.positionModel.cappedByRisk, true);
+  assert.equal(result.positionModel.band, '25% - 35%');
+  assert.equal(result.positionModel.centerPct, 30);
   assert.ok(result.focusDirections[0].startsWith('通信设备'));
   assert.ok(result.cautionDirections.some((d) => d.includes('半导体')));
   assert.ok(result.cautionDirections.some((d) => d.includes('房地产')));

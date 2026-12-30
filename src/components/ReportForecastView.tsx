@@ -276,7 +276,7 @@ export function ReportForecastView({
                   <div>
                     <div className="text-xs font-semibold text-slate-900">抖音宣发精简版（合规版）</div>
                     <div className="text-[11px] text-slate-500 tabular-nums">
-                      {Array.from(activeReport.douyinSummary200).length} / 200 字 · 无个股/无买卖词/无导流
+                      {Array.from(activeReport.douyinSummary200).length} / 200 字 · 无个股/无买卖词/无导流 · 钉钉单独纯文本推送
                     </div>
                   </div>
                   <button

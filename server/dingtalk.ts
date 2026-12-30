@@ -23,35 +23,11 @@ function isPreConnectNetworkError(err: unknown): boolean {
   return /ENOTFOUND|ECONNREFUSED|EAI_AGAIN|EHOSTUNREACH/i.test(msg);
 }
 
-export async function sendDingTalkMarkdown(params: {
+async function postDingTalkWebhook(params: {
   webhookUrl: string;
-  keyword?: string;
-  title: string;
-  markdown: string;
+  body: string;
 }): Promise<DingTalkSendResult> {
-  const validation = validateDingTalkWebhook(params.webhookUrl);
-  if (!validation.valid) {
-    return { ok: false, message: validation.reason || 'Webhook 地址校验失败' };
-  }
-
   const targetUrl = params.webhookUrl.trim();
-  const kw = (params.keyword ?? '收评').trim() || '收评';
-  const cleanTitle = params.title.replace(/[\r\n]+/g, ' ').trim();
-  const finalTitle = (cleanTitle.includes(kw) ? cleanTitle : `[${kw}] ${cleanTitle}`).slice(0, 80);
-  const disclaimer = '仅供参考，不提供任何建议';
-  const withKeyword = params.markdown.includes(kw) ? params.markdown : `**${kw}**\n\n${params.markdown}`;
-  const finalBody = withKeyword.includes(disclaimer)
-    ? withKeyword
-    : `${withKeyword}\n\n---\n\n> ${disclaimer}`;
-
-  const payload = JSON.stringify({
-    msgtype: 'markdown',
-    markdown: {
-      title: finalTitle,
-      text: finalBody,
-    },
-  });
-
   let lastMessage = '钉钉推送失败';
   let lastErrcode: number | undefined;
   let ambiguousDelivery = false;
@@ -66,7 +42,7 @@ export async function sendDingTalkMarkdown(params: {
       const res = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json; charset=utf-8' },
-        body: payload,
+        body: params.body,
         signal: controller.signal,
       });
       const data = (await res.json().catch(() => ({}))) as { errcode?: number; errmsg?: string };
@@ -114,6 +90,69 @@ export async function sendDingTalkMarkdown(params: {
   }
 
   return { ok: false, errcode: lastErrcode, ambiguousDelivery, message: lastMessage };
+}
+
+export async function sendDingTalkMarkdown(params: {
+  webhookUrl: string;
+  keyword?: string;
+  title: string;
+  markdown: string;
+}): Promise<DingTalkSendResult> {
+  const validation = validateDingTalkWebhook(params.webhookUrl);
+  if (!validation.valid) {
+    return { ok: false, message: validation.reason || 'Webhook 地址校验失败' };
+  }
+
+  const kw = (params.keyword ?? '收评').trim() || '收评';
+  const cleanTitle = params.title.replace(/[\r\n]+/g, ' ').trim();
+  const finalTitle = (cleanTitle.includes(kw) ? cleanTitle : `[${kw}] ${cleanTitle}`).slice(0, 80);
+  const disclaimer = '仅供参考，不提供任何建议';
+  const withKeyword = params.markdown.includes(kw) ? params.markdown : `**${kw}**\n\n${params.markdown}`;
+  const finalBody = withKeyword.includes(disclaimer)
+    ? withKeyword
+    : `${withKeyword}\n\n---\n\n> ${disclaimer}`;
+
+  const body = JSON.stringify({
+    msgtype: 'markdown',
+    markdown: {
+      title: finalTitle,
+      text: finalBody,
+    },
+  });
+
+  return postDingTalkWebhook({ webhookUrl: params.webhookUrl, body });
+}
+
+export async function sendDingTalkText(params: {
+  webhookUrl: string;
+  keyword?: string;
+  content: string;
+}): Promise<DingTalkSendResult> {
+  const validation = validateDingTalkWebhook(params.webhookUrl);
+  if (!validation.valid) {
+    return { ok: false, message: validation.reason || 'Webhook 地址校验失败' };
+  }
+
+  const raw = params.content.trim();
+  if (!raw) {
+    return { ok: false, message: '推送文本内容为空' };
+  }
+
+  const kw = (params.keyword ?? '收评').trim() || '收评';
+  const disclaimer = '仅供参考，不提供任何建议';
+  const withKeyword = raw.includes(kw) ? raw : `【${kw}】${raw}`;
+  const finalText = withKeyword.includes(disclaimer)
+    ? withKeyword
+    : `${withKeyword} ${disclaimer}。`;
+
+  const body = JSON.stringify({
+    msgtype: 'text',
+    text: {
+      content: finalText,
+    },
+  });
+
+  return postDingTalkWebhook({ webhookUrl: params.webhookUrl, body });
 }
 
 export async function getDingTalkAppAccessToken(

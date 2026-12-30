@@ -5,8 +5,13 @@ import { execFileSync } from 'child_process';
 import { getMarketOverview } from '../server/fuyaoClient';
 import { generateGeminiDeepReport } from '../server/geminiAnalyzer';
 import { renderAllReportCharts, renderDouyinPosterPng } from '../server/chartRenderer';
-import { sendDingTalkMarkdown, uploadChartsToDingTalkMedia } from '../server/dingtalk';
-import { buildDefaultAnalysisReport, evaluateTradingDayPushGuard } from '../src/lib/quantEngine';
+import { sendDingTalkMarkdown, sendDingTalkText, uploadChartsToDingTalkMedia } from '../server/dingtalk';
+import {
+  buildDefaultAnalysisReport,
+  buildDouyinSummary200,
+  evaluateTradingDayPushGuard,
+  sanitizeDouyinCopy,
+} from '../src/lib/quantEngine';
 
 function git(args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -171,8 +176,11 @@ async function main() {
     console.log(`- 顶底定位与仓位分布图: ${positionsPath} (${fs.statSync(positionsPath).size} bytes)`);
     console.log(`- 深度决策雷达图: ${deepPath} (${fs.statSync(deepPath).size} bytes)`);
     console.log(`- 抖音6合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
+    const douyinCopy = sanitizeDouyinCopy(report.douyinSummary200 || buildDouyinSummary200(overview));
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
-    console.log(`- 关键词「${keyword}」: ${hasKw ? '已包含' : '发送时将自动补全前缀'}`);
+    const dyHasKw = douyinCopy.includes(keyword);
+    console.log(`- 关键词「${keyword}」: 报告${hasKw ? '已包含' : '将自动补全'} / 抖音文案${dyHasKw ? '已包含' : '将自动补全'}`);
+    console.log(`- 抖音独立纯文本 (${Array.from(douyinCopy).length}/200字): ${douyinCopy}`);
     return;
   }
 
@@ -294,6 +302,24 @@ async function main() {
     }
   } else {
     console.log(`文字复盘推送成功: ${report.headline} (${overview.tradeDate})`);
+  }
+
+  // Send Douyin ≤200-char compliant copy as a standalone plain-text message for easy one-tap copy.
+  const douyinCopy = sanitizeDouyinCopy(report.douyinSummary200 || buildDouyinSummary200(overview));
+  await sleep(1200);
+  const douyinRes = await sendDingTalkText({
+    webhookUrl: webhookUrl!,
+    keyword,
+    content: douyinCopy,
+  });
+  if (!douyinRes.ok) {
+    if (douyinRes.ambiguousDelivery) {
+      console.warn(`::warning::抖音独立文案 -> ${douyinRes.message}`);
+    } else {
+      console.warn(`::warning::抖音独立文案发送异常 -> ${douyinRes.message}`);
+    }
+  } else {
+    console.log(`抖音独立文案推送成功 (${Array.from(douyinCopy).length}/200字)`);
   }
 
   // Send inline charts in 3 small batches (3 + 2 + 1 long vertical poster) so DingTalk

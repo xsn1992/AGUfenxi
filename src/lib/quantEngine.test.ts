@@ -196,9 +196,13 @@ test('generated brief article and DingTalk markdown include exact disclaimer and
   const md = buildDingTalkMarkdown('测试收评', payload, article, dy);
   assert.ok(article.includes('仅供参考，不提供任何建议'));
   assert.ok(md.includes('仅供参考，不提供任何建议'));
-  assert.ok(md.includes('抖音宣发精简版'));
+  assert.ok(!md.includes('抖音宣发精简版'), 'Douyin copy must be sent separately, not embedded in main markdown');
   assert.ok(Array.from(dy).length <= 200);
+  assert.ok(dy.includes('收评'), `missing default keyword 收评: ${dy}`);
   assert.ok(dy.includes('仅供参考，不提供任何建议'));
+  assert.ok(dy.includes('MA20上'), `missing trend MA20: ${dy}`);
+  assert.ok(dy.includes('同步') && dy.includes('分歧'), `missing divergence counts: ${dy}`);
+  assert.ok(dy.includes('参考区间'), `missing key range: ${dy}`);
   assert.ok(!/荐股|私信|加群|抄底|逃顶|必涨|稳赚|买入|卖出|000001\.SH/.test(dy));
 });
 

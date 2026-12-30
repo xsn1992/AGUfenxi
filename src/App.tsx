@@ -163,6 +163,9 @@ export default function App() {
     webhookUrl?: string;
     keyword?: string;
     includeImages?: boolean;
+    mode?: 'report' | 'douyin';
+    douyinText?: string;
+    includeDouyin?: boolean;
   }) => {
     const res = await fetch('/api/dingtalk/push', {
       method: 'POST',

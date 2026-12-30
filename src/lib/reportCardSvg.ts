@@ -181,7 +181,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
   <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
   <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
   <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="600" fill="#FFFFFF">${escapeXml(tradeDate)}</text>
-  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">明日倾向：${escapeXml(forecast.overallBias)} · 仓位 ${escapeXml(forecast.recommendedPositionPct)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">明日倾向：${escapeXml(forecast.overallBias)} · 综合仓位 ${escapeXml(payload.decisionInsights?.executiveDecision?.positionModel?.band || forecast.recommendedPositionPct)}</text>
 
   <!-- Hero Summary Card -->
   <rect x="44" y="108" width="1112" height="196" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -221,7 +221,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
   <!-- Right Key Conclusion -->
   <text x="774" y="156" font-family="${FONT_SANS}" font-size="12" font-weight="600" fill="#64748B">收盘定调与操作锚点</text>
   <text x="774" y="186" font-family="${FONT_SANS}" font-size="20" font-weight="700" fill="#0F172A">${escapeXml(forecast.overallBias)}</text>
-  <text x="774" y="210" font-family="${FONT_SANS}" font-size="13" fill="#475569">建议总仓位：${escapeXml(forecast.recommendedPositionPct)}</text>
+  <text x="774" y="210" font-family="${FONT_SANS}" font-size="13" fill="#475569">综合建议仓位：${escapeXml(payload.decisionInsights?.executiveDecision?.positionModel?.band || forecast.recommendedPositionPct)}</text>
   <text x="774" y="238" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml(marketSentiment.advice.slice(0, 28))}</text>
   <text x="774" y="258" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml(marketSentiment.advice.slice(28, 56))}</text>
   <text x="774" y="278" font-family="${FONT_SANS}" font-size="12" fill="#475569">${escapeXml(marketSentiment.advice.slice(56, 86))}</text>
@@ -1007,8 +1007,8 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">顶底定位与阶梯仓位分布 · 收评</text>
   <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
   <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
-  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${overallColor === '#B45309' ? '#FBBF24' : '#34D399'}">参考仓位 ${escapeXml(topBottom.recommendedTotalPositionBand)}</text>
-  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">顶底分 ${topBottom.overallRiskScore}/100 · ${escapeXml(topBottom.overallStageLabel)} · ${escapeXml(topBottom.overallVolumeLabel)}(量比${topBottom.overallVolumeRatio.toFixed(2)}) · ${escapeXml(tradeDate)}</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="18" font-weight="700" fill="${overallColor === '#B45309' ? '#FBBF24' : '#34D399'}">综合仓位 ${escapeXml(payload.decisionInsights?.executiveDecision?.positionModel?.band || topBottom.recommendedTotalPositionBand)}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${payload.decisionInsights?.executiveDecision?.positionModel ? `纯估值${escapeXml(payload.decisionInsights.executiveDecision.positionModel.valuationBand)} · 上限≤${payload.decisionInsights.executiveDecision.positionModel.riskCapPct}% · ` : ''}顶底分 ${topBottom.overallRiskScore}/100 · ${escapeXml(topBottom.overallStageLabel)} · ${escapeXml(tradeDate)}</text>
 
   <!-- Upper Left: Primary Index Price Channel -->
   <rect x="44" y="104" width="604" height="392" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
@@ -1043,7 +1043,7 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <text x="742" y="570" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">阶段判断</text>
   <text x="928" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">低吸锚点</text>
   <text x="1024" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">减仓锚点</text>
-  <text x="1130" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">参考仓位</text>
+  <text x="1130" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">纯估值参考</text>
   <line x1="68" y1="575" x2="1132" y2="575" stroke="#E2E8F0" stroke-width="1"/>
   ${tableRows}
 

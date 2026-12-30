@@ -565,10 +565,24 @@ export interface DailyHistorySnapshot {
   limitBreakSnapshot?: { thscode: string; name: string; lastPrice: number }[];
 }
 
+export interface UnifiedPositionModel {
+  band: string;
+  centerPct: number;
+  emotionAnchorPct: number;
+  emotionBand: string;
+  valuationAnchorPct: number;
+  valuationBand: string;
+  riskCapPct: number;
+  analogTiltPct: number;
+  cappedByRisk: boolean;
+  formulaNote: string;
+}
+
 export interface ExecutiveDecisionSignal {
   signal: 'attack' | 'selective' | 'balance' | 'defense';
   signalLabel: '积极进攻' | '轻指数重主线' | '谨慎轮动' | '防守观望';
   effectivePositionBand: string;
+  positionModel?: UnifiedPositionModel;
   hasConflict: boolean;
   conflictTitle: string | null;
   coreThesis: string;

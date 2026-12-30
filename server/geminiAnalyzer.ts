@@ -105,6 +105,60 @@ export async function generateGeminiDeepReport(
         vwap20: a.technicals.vwap20,
       })),
     },
+    decisionInsights: payload.decisionInsights
+      ? {
+          executiveDecision: payload.decisionInsights.executiveDecision
+            ? {
+                signalLabel: payload.decisionInsights.executiveDecision.signalLabel,
+                effectivePositionBand: payload.decisionInsights.executiveDecision.effectivePositionBand,
+                hasConflict: payload.decisionInsights.executiveDecision.hasConflict,
+                coreThesis: payload.decisionInsights.executiveDecision.coreThesis,
+              }
+            : null,
+          emotionCycle: payload.decisionInsights.emotionCycle?.phaseLabel ?? null,
+          trendRisk: payload.decisionInsights.trendRisk
+            ? {
+                modeLabel: payload.decisionInsights.trendRisk.modeLabel,
+                aboveMa20Count: payload.decisionInsights.trendRisk.aboveMa20Count,
+                totalIndices: payload.decisionInsights.trendRisk.totalIndices,
+                riskCapPositionPct: payload.decisionInsights.trendRisk.riskCapPositionPct,
+              }
+            : null,
+          moneyFlowSlopes: payload.decisionInsights.moneyFlowSlopes
+            ? {
+                topInflow: payload.decisionInsights.moneyFlowSlopes.topInflow
+                  .slice(0, 3)
+                  .map((x) => `${x.name}(${x.flowSlopePct}%/日,${x.signalLabel})`),
+                pulseRisks: payload.decisionInsights.moneyFlowSlopes.pulseRisks
+                  .slice(0, 2)
+                  .map((x) => x.name),
+                outflowRisks: payload.decisionInsights.moneyFlowSlopes.outflowRisks
+                  .slice(0, 2)
+                  .map((x) => `${x.name}(${x.flowSlopePct}%/日)`),
+              }
+            : null,
+          leaderDivergence: payload.decisionInsights.leaderDivergence
+            ? {
+                resonanceCount: payload.decisionInsights.leaderDivergence.resonanceCount,
+                catchUpCount: payload.decisionInsights.leaderDivergence.catchUpCount,
+                divergenceCount: payload.decisionInsights.leaderDivergence.divergenceCount,
+                highlights: payload.decisionInsights.leaderDivergence.items
+                  .slice(0, 5)
+                  .map((x) => `${x.name}:${x.statusLabel}`),
+              }
+            : null,
+          historicalAnalogs: payload.decisionInsights.historicalAnalogs
+            ? {
+                lookbackBars: payload.decisionInsights.historicalAnalogs.lookbackBars,
+                matchCount: payload.decisionInsights.historicalAnalogs.matchCount,
+                biasLabel: payload.decisionInsights.historicalAnalogs.biasLabel,
+                horizons: payload.decisionInsights.historicalAnalogs.horizons.map(
+                  (h) => `T+${h.horizonDays}胜率${h.winRatePct}%(均${h.avgReturnPct}%)`
+                ),
+              }
+            : null,
+        }
+      : null,
   };
 
   const schema = {
@@ -161,7 +215,7 @@ export async function generateGeminiDeepReport(
       },
       douyinSummary200: {
         type: 'string',
-        description: '用于抖音图文/口播宣发的合规精简总结，严格控制在140-185字以内（不超过200字）。只做客观盘面数据与情绪/量能/行业观察，严禁出现任何个股名称、股票代码、买卖建议、仓位指令、抄底逃顶、必涨稳赚、荐股、私信加群或导流词汇。末尾必须以“仅供参考，不提供任何建议。”结尾。',
+        description: '用于抖音图文/口播宣发的合规精简总结，以“【MM月DD日收评】”开头，总字数（含结尾免责声明）严格控制在135-175字以内（绝对不超过190字）。必须精炼融入：主要指数涨跌与成交量比、情绪分与周期阶段、MA20趋势强弱(如MA20上X/8)、涨跌停、活跃行业、资金斜率(连续偏暖/单日脉冲)、同步/扩散/分歧数量、历史相似盘面T+1与T+5收涨统计、参考区间。严禁出现任何个股名称、股票代码、买卖建议、仓位指令、龙头股、建仓、抄底逃顶、必涨稳赚、荐股、私信加群或导流词汇。末尾必须以“仅供参考，不提供任何建议。”结尾。',
       },
     },
     required: [

@@ -7,6 +7,8 @@ import {
   AlertCircle,
   Download,
   RefreshCw,
+  Copy,
+  Check,
 } from 'lucide-react';
 import type { AppSettings, DeepAnalysisReport, PushLogEntry } from '../types/market';
 
@@ -30,6 +32,9 @@ interface SchedulerDingTalkViewProps {
     webhookUrl?: string;
     keyword?: string;
     includeImages?: boolean;
+    mode?: 'report' | 'douyin';
+    douyinText?: string;
+    includeDouyin?: boolean;
   }) => Promise<void>;
 }
 
@@ -73,6 +78,9 @@ export function SchedulerDingTalkView({
   const [weekdaysOnly, setWeekdaysOnly] = useState(settings.weekdaysOnly);
   const [title, setTitle] = useState(activeReport?.headline || 'A股收评');
   const [markdown, setMarkdown] = useState(activeReport?.dingtalkMarkdown || '');
+  const [douyinText, setDouyinText] = useState(activeReport?.douyinSummary200 || '');
+  const [copiedDouyin, setCopiedDouyin] = useState(false);
+  const [pushingDouyin, setPushingDouyin] = useState(false);
   const [chartVersion, setChartVersion] = useState(() => Date.now());
   const [saving, setSaving] = useState(false);
   const [pushing, setPushing] = useState(false);
@@ -96,6 +104,7 @@ export function SchedulerDingTalkView({
     if (activeReport) {
       setTitle(activeReport.headline);
       setMarkdown(activeReport.dingtalkMarkdown);
+      setDouyinText(activeReport.douyinSummary200 || '');
     }
   }, [activeReport?.id]);
 
@@ -140,17 +149,52 @@ export function SchedulerDingTalkView({
         webhookUrl: webhookInput.trim() || undefined,
         keyword: keyword.trim() || undefined,
         includeImages,
+        douyinText: douyinText.trim() || undefined,
+        includeDouyin: true,
       });
       setFeedback({
         type: 'ok',
         text: includeImages
-          ? '收评图文已发送至钉钉机器人接口，请查看目标群聊。'
-          : '收评文字版已发送至钉钉机器人接口，请查看目标群聊。',
+          ? '收评图文已发送，且抖音 ≤200 字文案已作为独立纯文本消息单独推送。'
+          : '收评正文已发送，且抖音 ≤200 字文案已作为独立纯文本消息单独推送。',
       });
     } catch (err) {
       setFeedback({ type: 'err', text: err instanceof Error ? err.message : '推送失败' });
     } finally {
       setPushing(false);
+    }
+  };
+
+  const handlePushDouyinOnly = async () => {
+    if (!douyinText.trim()) return;
+    setPushingDouyin(true);
+    setFeedback(null);
+    try {
+      await onTestPush({
+        title: `${tradeDate} 抖音独立文案`,
+        markdown: '',
+        webhookUrl: webhookInput.trim() || undefined,
+        keyword: keyword.trim() || undefined,
+        includeImages: false,
+        mode: 'douyin',
+        douyinText: douyinText.trim(),
+      });
+      setFeedback({ type: 'ok', text: '抖音独立纯文本已单独推送至钉钉，可直接长按/一键复制。' });
+    } catch (err) {
+      setFeedback({ type: 'err', text: err instanceof Error ? err.message : '抖音文案推送失败' });
+    } finally {
+      setPushingDouyin(false);
+    }
+  };
+
+  const handleCopyDouyin = async () => {
+    if (!douyinText.trim()) return;
+    try {
+      await navigator.clipboard.writeText(douyinText.trim());
+      setCopiedDouyin(true);
+      setTimeout(() => setCopiedDouyin(false), 1800);
+    } catch {
+      setFeedback({ type: 'err', text: '复制失败，请手动选中文本复制。' });
     }
   };
 
@@ -534,7 +578,9 @@ export function SchedulerDingTalkView({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">钉钉推送预览与手动触发</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {includeImages ? '点击推送后将自动在正文顶部附带上方六张高清收评图片。' : '当前为纯文字 Markdown 推送模式。'}
+                {includeImages
+                  ? '推送将拆分发送：主收评正文 + 独立纯文本抖音文案（便于复制）+ 高清图解。'
+                  : '推送将拆分发送：主收评正文 + 独立纯文本抖音文案（便于复制）。'}
               </p>
             </div>
             <button
@@ -563,14 +609,50 @@ export function SchedulerDingTalkView({
 
           <div className="flex-1 flex flex-col">
             <label htmlFor="push-body" className="block text-xs font-medium text-slate-700 mb-1">
-              推送 Markdown 正文（含 500 字精炼复盘）
+              主收评 Markdown 正文（不含抖音文案，避免复制干扰）
             </label>
             <textarea
               id="push-body"
-              rows={20}
+              rows={15}
               value={markdown}
               onChange={(e) => setMarkdown(e.target.value)}
-              className="w-full flex-1 min-h-[380px] px-3 py-2.5 text-xs font-mono leading-relaxed border border-slate-200 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+              className="w-full flex-1 min-h-[260px] px-3 py-2.5 text-xs font-mono leading-relaxed border border-slate-200 rounded-md bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15"
+            />
+          </div>
+
+          <div className="pt-3 border-t border-slate-100 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label htmlFor="push-douyin" className="text-xs font-semibold text-slate-900">
+                抖音文案（独立纯文本消息推送 · {Array.from(douyinText).length} / 200 字）
+              </label>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleCopyDouyin}
+                  disabled={!douyinText.trim()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 border border-slate-200 rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {copiedDouyin ? <Check className="w-3.5 h-3.5 text-[#0E7C5A]" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedDouyin ? '已复制' : '复制文案'}
+                </button>
+                <button
+                  type="button"
+                  disabled={pushingDouyin || !douyinText.trim()}
+                  onClick={handlePushDouyinOnly}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-[#0F172A] border border-slate-300 bg-white rounded-md hover:bg-slate-50 disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  {pushingDouyin ? '发送中…' : '单独推送'}
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="push-douyin"
+              rows={4}
+              value={douyinText}
+              onChange={(e) => setDouyinText(e.target.value)}
+              placeholder="系统自动生成的 ≤200 字抖音合规文案将作为单独纯文本消息发送到钉钉群，无 Markdown 符号方便一键复制。"
+              className="w-full px-3 py-2 text-xs leading-relaxed border border-[#FDE68A]/80 rounded-md bg-[#FFFBEB]/50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-slate-900/15"
             />
           </div>
         </section>
