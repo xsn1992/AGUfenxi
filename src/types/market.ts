@@ -565,6 +565,21 @@ export interface DailyHistorySnapshot {
   limitBreakSnapshot?: { thscode: string; name: string; lastPrice: number }[];
 }
 
+export interface ExecutiveDecisionSignal {
+  signal: 'attack' | 'selective' | 'balance' | 'defense';
+  signalLabel: '积极进攻' | '轻指数重主线' | '谨慎轮动' | '防守观望';
+  effectivePositionBand: string;
+  hasConflict: boolean;
+  conflictTitle: string | null;
+  coreThesis: string;
+  focusDirections: string[];
+  cautionDirections: string[];
+  actionRules: {
+    stage: string;
+    detail: string;
+  }[];
+}
+
 export interface DecisionInsightsPayload {
   backtest: SignalBacktestSummary;
   consensus: CrossIndexConsensus;
@@ -579,6 +594,7 @@ export interface DecisionInsightsPayload {
   limitDownStructure?: LimitDownStructure;
   emotionCycle?: EmotionCycleMetrics;
   trendRisk?: TrendRiskSwitch;
+  executiveDecision?: ExecutiveDecisionSignal;
 }
 
 export interface MarketOverviewPayload {

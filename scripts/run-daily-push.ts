@@ -4,9 +4,9 @@ import path from 'path';
 import { execFileSync } from 'child_process';
 import { getMarketOverview } from '../server/fuyaoClient';
 import { generateGeminiDeepReport } from '../server/geminiAnalyzer';
-import { renderAllReportCharts } from '../server/chartRenderer';
+import { renderAllReportCharts, renderDouyinPosterPng } from '../server/chartRenderer';
 import { sendDingTalkMarkdown, uploadChartsToDingTalkMedia } from '../server/dingtalk';
-import { buildDefaultAnalysisReport } from '../src/lib/quantEngine';
+import { buildDefaultAnalysisReport, evaluateTradingDayPushGuard } from '../src/lib/quantEngine';
 
 function git(args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -71,6 +71,7 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
     'latest-sectors.png',
     'latest-concepts.png',
     'latest-positions.png',
+    'latest-douyin-poster.png',
   ];
   for (const host of hosts) {
     const base = `https://${host}/gh/${ghRepo}@${commitSha}/daily-charts`;
@@ -102,8 +103,17 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
  */
 async function main() {
   const dryRun = process.argv.includes('--dry-run');
+  const force = process.argv.includes('--force');
   const webhookUrl = process.env.DINGTALK_WEBHOOK_URL?.trim();
   const keyword = process.env.DINGTALK_KEYWORD?.trim() || '收评';
+
+  if (!dryRun && !force) {
+    const preGuard = evaluateTradingDayPushGuard({ force: false });
+    if (!preGuard.shouldPush) {
+      console.log(`[SKIP] ${preGuard.reason}`);
+      return;
+    }
+  }
 
   if (!process.env.FUYAO_API_KEY?.trim() && !dryRun) {
     throw new Error('缺少 FUYAO_API_KEY 环境变量');
@@ -113,8 +123,23 @@ async function main() {
   }
 
   const overview = await getMarketOverview(true);
-  const { overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath } =
-    await renderAllReportCharts(overview, true);
+  if (!dryRun && !force) {
+    const postGuard = evaluateTradingDayPushGuard({
+      tradeDate: overview.tradeDate,
+      dataSource: overview.dataSource,
+      force: false,
+    });
+    if (!postGuard.shouldPush) {
+      console.log(`[SKIP] ${postGuard.reason}`);
+      return;
+    }
+  }
+
+  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath }, douyinPoster] =
+    await Promise.all([
+      renderAllReportCharts(overview, true),
+      renderDouyinPosterPng(overview, true),
+    ]);
 
   let report;
   if (process.env.GEMINI_API_KEY?.trim()) {
@@ -143,6 +168,7 @@ async function main() {
     console.log(`- 行业板块五维评分图: ${sectorsPath} (${fs.statSync(sectorsPath).size} bytes)`);
     console.log(`- 概念题材与炸板监控图: ${conceptsPath} (${fs.statSync(conceptsPath).size} bytes)`);
     console.log(`- 顶底定位与仓位分布图: ${positionsPath} (${fs.statSync(positionsPath).size} bytes)`);
+    console.log(`- 抖音5合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
     console.log(`- 关键词「${keyword}」: ${hasKw ? '已包含' : '发送时将自动补全前缀'}`);
     return;
@@ -154,6 +180,7 @@ async function main() {
     { label: '行业板块五维评分', filePath: sectorsPath, remoteFile: 'latest-sectors.png' },
     { label: '概念题材热度与炸板监控', filePath: conceptsPath, remoteFile: 'latest-concepts.png' },
     { label: '顶底定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
+    { label: '抖音5合1高清竖版长图', filePath: douyinPoster.filePath, remoteFile: 'latest-douyin-poster.png' },
   ];
 
   const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';
@@ -171,7 +198,7 @@ async function main() {
       });
       mediaItems = uploaded.map((u) => ({ label: u.label, url: u.mediaId }));
       usingDirectMedia = true;
-      console.log(`钉钉 media_id 直传成功 (${mediaItems.length}/5)，跳过 GitHub 图片提交与 CDN 预热`);
+      console.log(`钉钉 media_id 直传成功 (${mediaItems.length}/${localCharts.length})，跳过 GitHub 图片提交与 CDN 预热`);
     } catch (err) {
       console.warn(
         `钉钉 media_id 直传失败，回退至 CDN 镜像模式: ${err instanceof Error ? err.message : err}`
@@ -193,6 +220,7 @@ async function main() {
     fs.copyFileSync(sectorsPath, path.join(pubDir, 'latest-sectors.png'));
     fs.copyFileSync(conceptsPath, path.join(pubDir, 'latest-concepts.png'));
     fs.copyFileSync(positionsPath, path.join(pubDir, 'latest-positions.png'));
+    fs.copyFileSync(douyinPoster.filePath, path.join(pubDir, 'latest-douyin-poster.png'));
 
     try {
       git(['config', 'user.name', 'github-actions[bot]']);
@@ -204,6 +232,7 @@ async function main() {
         'daily-charts/latest-sectors.png',
         'daily-charts/latest-concepts.png',
         'daily-charts/latest-positions.png',
+        'daily-charts/latest-douyin-poster.png',
       ]);
 
       let hasStagedChanges = false;
@@ -262,19 +291,24 @@ async function main() {
     console.log(`文字复盘推送成功: ${report.headline} (${overview.tradeDate})`);
   }
 
-  // Send inline charts in two small batches (3 + 2) so DingTalk's markdown image proxy
-  // does not time out and return errcode -1 trying to fetch 5 large PNGs at once.
+  // Send inline charts in 3 small batches (3 + 2 + 1 long vertical poster) so DingTalk
+  // never times out fetching large images at once.
   if (chartItems.length > 0) {
     const batches = [
       {
-        title: `${overview.tradeDate} ${keyword}图解（1/2）`,
-        heading: `### ${overview.tradeDate} ${keyword}图解（1/2：总览 · 情绪 · 板块）`,
+        title: `${overview.tradeDate} ${keyword}图解（1/3）`,
+        heading: `### ${overview.tradeDate} ${keyword}图解（1/3：总览 · 情绪 · 板块）`,
         items: chartItems.slice(0, 3),
       },
       {
-        title: `${overview.tradeDate} ${keyword}图解（2/2）`,
-        heading: `### ${overview.tradeDate} ${keyword}图解（2/2：题材 · 顶底仓位）`,
-        items: chartItems.slice(3),
+        title: `${overview.tradeDate} ${keyword}图解（2/3）`,
+        heading: `### ${overview.tradeDate} ${keyword}图解（2/3：题材 · 顶底仓位）`,
+        items: chartItems.slice(3, 5),
+      },
+      {
+        title: `${overview.tradeDate} ${keyword}抖音竖版长图（3/3）`,
+        heading: `### ${overview.tradeDate} ${keyword}抖音 5 合 1 高清竖版合图长海报`,
+        items: chartItems.slice(5),
       },
     ];
 

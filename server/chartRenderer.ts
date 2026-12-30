@@ -9,7 +9,11 @@ import {
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from '../src/lib/reportCardSvg';
-import { buildDouyinCardSvg, type DouyinChartKind } from '../src/lib/douyinCardSvg';
+import {
+  buildDouyinCardSvg,
+  buildDouyinLongPosterSvg,
+  type DouyinChartKind,
+} from '../src/lib/douyinCardSvg';
 
 export type ChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions';
 
@@ -220,4 +224,47 @@ export async function renderAllDouyinCharts(
     kinds.map((k) => renderDouyinChartPng(k, payload, forceRegenerate))
   );
   return kinds.map((kind, i) => ({ kind, filePath: results[i].filePath }));
+}
+
+export function getDouyinPosterFilePath(tradeDate: string): string {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate)) {
+    throw new Error('无效的交易日期格式');
+  }
+  const resolved = path.resolve(CHARTS_DIR, `douyin-poster-${tradeDate}.png`);
+  if (!resolved.startsWith(CHARTS_DIR + path.sep)) {
+    throw new Error('非法文件路径');
+  }
+  return resolved;
+}
+
+export async function renderDouyinPosterPng(
+  payload: MarketOverviewPayload,
+  forceRegenerate = false
+): Promise<{ filePath: string; buffer: Buffer }> {
+  const filePath = getDouyinPosterFilePath(payload.tradeDate);
+  if (!forceRegenerate && fs.existsSync(filePath)) {
+    return { filePath, buffer: fs.readFileSync(filePath) };
+  }
+
+  const svg = buildDouyinLongPosterSvg(payload);
+  const cjkFont = await ensureCjkFont();
+  const fontFiles = [
+    ...(cjkFont ? [cjkFont] : []),
+    ...FALLBACK_SYSTEM_FONTS.filter((f) => fs.existsSync(f)),
+  ];
+
+  // 1440px wide seamless 5-in-1 vertical poster (crisp on phone zoom & compact for DingTalk upload)
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: 'width', value: 1440 },
+    font: {
+      fontFiles,
+      loadSystemFonts: !cjkFont,
+      defaultFontFamily: cjkFont ? 'Noto Sans SC' : 'sans-serif',
+    },
+  });
+
+  const pngBuffer = Buffer.from(resvg.render().asPng());
+  fs.mkdirSync(CHARTS_DIR, { recursive: true });
+  fs.writeFileSync(filePath, pngBuffer);
+  return { filePath, buffer: pngBuffer };
 }

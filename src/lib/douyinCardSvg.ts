@@ -228,8 +228,9 @@ function buildChrome(params: {
   <text x="44" y="79" font-family="${FONT_SANS}" font-size="15.5" font-weight="500" fill="#FDE68A">${escapeXml(HEADER_COPYRIGHT)}</text>
   <text x="44" y="106" font-family="${FONT_SANS}" font-size="15" fill="#94A3B8">${escapeXml(HEADER_SOURCE)}</text>
   <text x="1036" y="48" text-anchor="end" font-family="${FONT_MONO}" font-size="21" font-weight="700" fill="#FFFFFF">${escapeXml(params.rightTop)}</text>
-  <text x="1036" y="82" text-anchor="end" font-family="${FONT_SANS}" font-size="15" fill="#CBD5E1">${escapeXml(params.rightBottom)}</text>`,
-    bottom: `
+  <text x="1036" y="82" text-anchor="end" font-family="${FONT_SANS}" font-size="15" fill="#CBD5E1">${escapeXml(params.rightBottom)}</text>
+  <!-- CHROME_TOP_END -->`,
+    bottom: `<!-- CHROME_BOTTOM_START -->
   <line x1="44" y1="1384" x2="1036" y2="1384" stroke="#E2E8F0" stroke-width="1"/>
   <text x="44" y="1414" font-family="${FONT_SANS}" font-size="14.5" font-weight="500" fill="#64748B">${escapeXml(FOOTER_TEXT)}</text>
   <text x="1036" y="1414" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${escapeXml(params.pageTag)}</text>`,
@@ -1014,4 +1015,97 @@ export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOvervie
     case 'positions':
       return buildDouyinPositionsSvg(payload);
   }
+}
+
+function extractDouyinSectionBody(svg: string): string {
+  const startMarker = '<!-- CHROME_TOP_END -->';
+  const endMarker = '<!-- CHROME_BOTTOM_START -->';
+  const sIdx = svg.indexOf(startMarker);
+  const eIdx = svg.indexOf(endMarker);
+  if (sIdx === -1 || eIdx === -1 || eIdx <= sIdx) {
+    throw new Error('抖音卡片 SVG 缺少合图标记');
+  }
+  return svg.slice(sIdx + startMarker.length, eIdx);
+}
+
+/**
+ * Stitches all 5 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
+ * with one unified top brand header, clean section dividers, and one bottom disclaimer footer.
+ */
+export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, marketSentiment, decisionInsights } = payload;
+  const sections: Array<{ tag: string; title: string; svg: string }> = [
+    { tag: '01', title: '收盘全景与八大核心指数温度', svg: buildDouyinOverviewSvg(payload) },
+    { tag: '02', title: '五维情绪温度拆解与连板梯队', svg: buildDouyinSentimentSvg(payload) },
+    { tag: '03', title: '行业板块五维活跃度评分', svg: buildDouyinSectorsSvg(payload) },
+    { tag: '04', title: '概念题材热度与炸板分歧统计', svg: buildDouyinConceptsSvg(payload) },
+    { tag: '05', title: '八大指数位置区与量价观察', svg: buildDouyinPositionsSvg(payload) },
+  ];
+
+  const headerH = 154;
+  const dividerH = 52;
+  const bodyH = 1236; // original card body sits at y=140..1376
+  const bodyOffsetY = 140;
+  const footerH = 88;
+  const totalH = headerH + sections.length * (dividerH + bodyH) + footerH;
+
+  const cycleLabel = decisionInsights?.emotionCycle?.phaseLabel;
+  const trendLabel = decisionInsights?.trendRisk?.modeLabel;
+  const rightMeta = sanitizeDouyinText(
+    [
+      marketSentiment.label,
+      cycleLabel ? `周期:${cycleLabel}` : '',
+      trendLabel ? `趋势:${trendLabel}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ')
+  );
+
+  let curY = headerH;
+  const renderedSections = sections
+    .map((sec) => {
+      const dividerY = curY;
+      const contentY = curY + dividerH;
+      curY += dividerH + bodyH;
+      const body = extractDouyinSectionBody(sec.svg);
+      return `
+  <!-- Section ${sec.tag} Divider -->
+  <g transform="translate(0, ${dividerY})">
+    <rect x="44" y="14" width="44" height="28" rx="6" fill="#0F172A"/>
+    <text x="66" y="34" text-anchor="middle" font-family="${FONT_MONO}" font-size="15" font-weight="700" fill="#FDE68A">${sec.tag}</text>
+    <text x="102" y="35" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">${escapeXml(sec.title)}</text>
+    <line x1="460" y1="28" x2="1036" y2="28" stroke="#CBD5E1" stroke-width="1.2"/>
+  </g>
+  <!-- Section ${sec.tag} Body -->
+  <g transform="translate(0, ${contentY - bodyOffsetY})">
+    ${body}
+  </g>`;
+    })
+    .join('\n');
+
+  const footerY = curY;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="${totalH}" viewBox="0 0 1080 ${totalH}">
+  <rect width="1080" height="${totalH}" fill="#F5F6F8"/>
+
+  <!-- Unified Brand Header -->
+  <rect width="1080" height="${headerH}" fill="#0F172A"/>
+  <rect x="0" y="${headerH - 5}" width="1080" height="5" fill="#F59E0B"/>
+  <text x="44" y="54" font-family="${FONT_SANS}" font-size="34" font-weight="700" fill="#FFFFFF">A股收盘全景合图 · ${escapeXml(shortDateCn(tradeDate))}</text>
+  <text x="44" y="88" font-family="${FONT_SANS}" font-size="17" font-weight="500" fill="#FDE68A">${escapeXml(HEADER_COPYRIGHT)}</text>
+  <text x="44" y="118" font-family="${FONT_SANS}" font-size="15.5" fill="#94A3B8">${escapeXml(HEADER_SOURCE)}</text>
+  <text x="1036" y="58" text-anchor="end" font-family="${FONT_MONO}" font-size="34" font-weight="700" fill="#FFFFFF">${marketSentiment.score} 分</text>
+  <text x="1036" y="92" text-anchor="end" font-family="${FONT_SANS}" font-size="16" fill="#CBD5E1">${escapeXml(rightMeta)}</text>
+  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${escapeXml(tradeDate)} · 5合1高清竖版长图</text>
+
+  ${renderedSections}
+
+  <!-- Unified Footer -->
+  <g transform="translate(0, ${footerY})">
+    <line x1="44" y1="18" x2="1036" y2="18" stroke="#CBD5E1" stroke-width="1.2"/>
+    <text x="44" y="54" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#475569">${escapeXml(FOOTER_TEXT)}</text>
+    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 5 IN 1</text>
+  </g>
+</svg>`;
 }

@@ -6,11 +6,12 @@ import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { getMarketOverview } from './server/fuyaoClient';
 import { generateGeminiDeepReport } from './server/geminiAnalyzer';
-import { sendDingTalkMarkdown } from './server/dingtalk';
+import { sendDingTalkMarkdown, uploadChartsToDingTalkMedia } from './server/dingtalk';
 import {
   renderAllReportCharts,
   renderChartPng,
   renderDouyinChartPng,
+  renderDouyinPosterPng,
   type ChartKind,
 } from './server/chartRenderer';
 import {
@@ -25,6 +26,7 @@ import {
 } from './server/storage';
 import {
   buildDefaultAnalysisReport,
+  evaluateTradingDayPushGuard,
   getBeijingParts,
   validateDingTalkWebhook,
 } from './src/lib/quantEngine';
@@ -35,7 +37,11 @@ import {
   buildSectorsCardSvg,
   buildSentimentCardSvg,
 } from './src/lib/reportCardSvg';
-import { buildDouyinCardSvg, type DouyinChartKind } from './src/lib/douyinCardSvg';
+import {
+  buildDouyinCardSvg,
+  buildDouyinLongPosterSvg,
+  type DouyinChartKind,
+} from './src/lib/douyinCardSvg';
 
 const PORT = 3000;
 
@@ -90,6 +96,7 @@ function attachChartImagesToMarkdown(
   const sectorsImg = `${baseUrl}/api/charts/sectors/${tradeDate}.png?v=${ts}`;
   const conceptsImg = `${baseUrl}/api/charts/concepts/${tradeDate}.png?v=${ts}`;
   const positionsImg = `${baseUrl}/api/charts/positions/${tradeDate}.png?v=${ts}`;
+  const douyinPosterImg = `${baseUrl}/api/charts/douyin/poster/${tradeDate}.png?v=${ts}`;
   const imagesBlock = [
     `![A股收盘总览](${overviewImg})`,
     '',
@@ -100,6 +107,8 @@ function attachChartImagesToMarkdown(
     `![概念题材热度与炸板大面监控](${conceptsImg})`,
     '',
     `![顶底量化定位与阶梯仓位分布](${positionsImg})`,
+    '',
+    `![抖音5合1高清竖版合图长海报](${douyinPosterImg})`,
     '',
     '---',
     '',
@@ -125,9 +134,31 @@ function verifyBearerCronSecret(req: express.Request): boolean {
 async function runDailyPipeline(params: {
   trigger: 'manual' | 'scheduled_1800';
   baseUrl: string;
+  force?: boolean;
 }) {
+  if (params.trigger === 'scheduled_1800' && !params.force) {
+    const preGuard = evaluateTradingDayPushGuard({ force: false });
+    if (!preGuard.shouldPush) {
+      return { report: null, pushed: false, skipped: true, message: preGuard.reason || '非交易日已跳过' };
+    }
+  }
+
   const overview = await getMarketOverview(true);
-  await renderAllReportCharts(overview, true);
+  if (params.trigger === 'scheduled_1800' && !params.force) {
+    const postGuard = evaluateTradingDayPushGuard({
+      tradeDate: overview.tradeDate,
+      dataSource: overview.dataSource,
+      force: false,
+    });
+    if (!postGuard.shouldPush) {
+      return { report: null, pushed: false, skipped: true, message: postGuard.reason || '非交易日已跳过' };
+    }
+  }
+
+  const [charts, douyinPoster] = await Promise.all([
+    renderAllReportCharts(overview, true),
+    renderDouyinPosterPng(overview, true),
+  ]);
 
   let report;
   if (process.env.GEMINI_API_KEY?.trim()) {
@@ -144,24 +175,81 @@ async function runDailyPipeline(params: {
   const cfg = loadStoredConfig();
   const creds = getEffectiveDingTalkCredentials();
   if (!creds.webhookUrl) {
-    return { report, pushed: false, message: '未配置钉钉 Webhook，已完成报告与图表生成。' };
+    return { report, pushed: false, skipped: false, message: '未配置钉钉 Webhook，已完成报告与图表生成。' };
   }
 
-  const imgResult = attachChartImagesToMarkdown(
-    report.dingtalkMarkdown,
-    overview.tradeDate,
-    params.baseUrl,
-    cfg.includeImagesInPush
-  );
+  const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';
+  const appSecret = process.env.DINGTALK_APP_SECRET?.trim() || '';
+  const localMediaTargets = [
+    { label: '收盘总览', filePath: charts.overviewPath },
+    { label: '情绪拆解与近8日连板天梯', filePath: charts.sentimentPath },
+    { label: '行业板块五维评分', filePath: charts.sectorsPath },
+    { label: '概念题材热度与炸板监控', filePath: charts.conceptsPath },
+    { label: '顶底定位与仓位分布', filePath: charts.positionsPath },
+    { label: '抖音5合1高清竖版长海报', filePath: douyinPoster.filePath },
+  ];
 
-  const sendRes = await sendDingTalkMarkdown({
-    webhookUrl: creds.webhookUrl,
-    keyword: creds.keyword,
-    title: report.headline,
-    markdown: imgResult.finalMarkdown,
-  });
+  let sendRes = { ok: false, message: '' };
+  let detailMsg = '';
 
-  const detailMsg = imgResult.reason ? `${sendRes.message}（${imgResult.reason}）` : imgResult.attached ? `${sendRes.message}（已附总览、情绪天梯、板块评分、概念炸板与顶底仓位五图）` : sendRes.message;
+  if (cfg.includeImagesInPush && appKey && appSecret) {
+    try {
+      const uploaded = await uploadChartsToDingTalkMedia({
+        appKey,
+        appSecret,
+        items: localMediaTargets,
+      });
+      sendRes = await sendDingTalkMarkdown({
+        webhookUrl: creds.webhookUrl,
+        keyword: creds.keyword,
+        title: report.headline,
+        markdown: report.dingtalkMarkdown,
+      });
+      const groups = [
+        { title: `${overview.tradeDate} ${creds.keyword}图解（1/3）`, items: uploaded.slice(0, 3) },
+        { title: `${overview.tradeDate} ${creds.keyword}图解（2/3）`, items: uploaded.slice(3, 5) },
+        { title: `${overview.tradeDate} ${creds.keyword}抖音竖版长图（3/3）`, items: uploaded.slice(5) },
+      ];
+      for (const g of groups) {
+        if (g.items.length === 0) continue;
+        await new Promise((r) => setTimeout(r, 1000));
+        await sendDingTalkMarkdown({
+          webhookUrl: creds.webhookUrl,
+          keyword: creds.keyword,
+          title: g.title,
+          markdown: [
+            `### ${g.title}`,
+            '',
+            ...g.items.flatMap((it) => [`**${it.label}**`, '', `![${it.label}](${it.mediaId})`, '']),
+            '> 仅供参考，不提供任何建议',
+          ].join('\n'),
+        });
+      }
+      detailMsg = `${sendRes.message}（media_id 直传 5 张横图 + 抖音 5 合 1 高清竖版长图）`;
+    } catch (err) {
+      console.warn('media_id 直传失败，回退公网 URL 模式:', err instanceof Error ? err.message : err);
+    }
+  }
+
+  if (!detailMsg) {
+    const imgResult = attachChartImagesToMarkdown(
+      report.dingtalkMarkdown,
+      overview.tradeDate,
+      params.baseUrl,
+      cfg.includeImagesInPush
+    );
+    sendRes = await sendDingTalkMarkdown({
+      webhookUrl: creds.webhookUrl,
+      keyword: creds.keyword,
+      title: report.headline,
+      markdown: imgResult.finalMarkdown,
+    });
+    detailMsg = imgResult.reason
+      ? `${sendRes.message}（${imgResult.reason}）`
+      : imgResult.attached
+        ? `${sendRes.message}（已附五张横图 + 抖音 5 合 1 高清竖版长图）`
+        : sendRes.message;
+  }
 
   const logs = appendPushLog({
     id: `push-${params.trigger}-${Date.now()}`,
@@ -173,7 +261,7 @@ async function runDailyPipeline(params: {
     trigger: params.trigger,
   });
 
-  return { report, pushed: sendRes.ok, message: detailMsg, pushLogs: logs };
+  return { report, pushed: sendRes.ok, skipped: false, message: detailMsg, pushLogs: logs };
 }
 
 async function startServer() {
@@ -189,6 +277,43 @@ async function startServer() {
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : '获取行情数据失败',
+      });
+    }
+  });
+
+  // GET /api/charts/douyin/poster/:tradeDate.(png|svg) — 5-in-1 stitched high-res vertical Douyin poster
+  app.get('/api/charts/douyin/poster/:file', async (req, res) => {
+    try {
+      const file = req.params.file;
+      const match = file.match(/^(\d{4}-\d{2}-\d{2})\.(png|svg)$/);
+      if (!match) {
+        res.status(400).json({ error: '无效的海报文件名' });
+        return;
+      }
+      const [, tradeDate, ext] = match;
+      const overview = await getMarketOverview(false);
+
+      if (ext === 'svg') {
+        const svg = buildDouyinLongPosterSvg(overview);
+        res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.send(svg);
+        return;
+      }
+
+      const { buffer } = await renderDouyinPosterPng(overview, req.query.refresh === '1');
+      res.setHeader('Content-Type', 'image/png');
+      if (req.query.download === '1') {
+        res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="douyin-poster-5in1-${tradeDate}.png"`
+        );
+      }
+      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '生成抖音 5 合 1 长海报失败',
       });
     }
   });
@@ -484,8 +609,15 @@ async function startServer() {
     }
     try {
       const baseUrl = resolvePublicBaseUrl(req);
-      const out = await runDailyPipeline({ trigger: 'scheduled_1800', baseUrl });
-      res.json({ ok: true, pushed: out.pushed, message: out.message, tradeDate: out.report.tradeDate });
+      const force = req.query.force === '1';
+      const out = await runDailyPipeline({ trigger: 'scheduled_1800', baseUrl, force });
+      res.json({
+        ok: true,
+        pushed: out.pushed,
+        skipped: Boolean(out.skipped),
+        message: out.message,
+        tradeDate: out.report?.tradeDate ?? getBeijingParts().dateStr,
+      });
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : '定时复盘执行失败',

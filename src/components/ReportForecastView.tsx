@@ -322,7 +322,7 @@ export function ReportForecastView({
                 2160×2880 高清竖图，完整保留 5 大模块核心数据（不缩减内容），已去掉个股名、代码与仓位买卖指令，适合抖音图文轮播。仅供参考，不提供任何建议。
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={() => setDouyinRefreshKey((k) => k + 1)}
@@ -331,6 +331,14 @@ export function ReportForecastView({
                 <RefreshCw className="w-3.5 h-3.5" />
                 刷新竖图
               </button>
+              <a
+                href={`/api/charts/douyin/poster/${activeReport.tradeDate}.png?download=1${douyinRefreshKey ? `&v=${douyinRefreshKey}` : ''}`}
+                download={`douyin-poster-5in1-${activeReport.tradeDate}.png`}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#C81E1E] rounded-md hover:bg-[#991B1B] transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载 5 合 1 高清抖音长图
+              </a>
               <button
                 type="button"
                 disabled={downloadingAll}
@@ -341,6 +349,22 @@ export function ReportForecastView({
                 {downloadingAll ? '正在逐张触发…' : '一键下载全部 5 张'}
               </button>
             </div>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-2.5 rounded-md bg-slate-50 border border-slate-200 text-xs">
+            <div className="text-slate-700">
+              <span className="font-semibold text-slate-900">5 合 1 抖音竖版长海报</span>
+              <span className="text-slate-400 mx-1.5">·</span>
+              <span>已将下方 5 张模块无缝拼接为单张高清竖版大图（统一顶栏与底栏免责，钉钉第 3 条自动直推）。</span>
+            </div>
+            <a
+              href={`/api/charts/douyin/poster/${activeReport.tradeDate}.png?${douyinRefreshKey ? `refresh=1&v=${douyinRefreshKey}` : ''}`}
+              target="_blank"
+              rel="noreferrer"
+              className="font-medium text-[#C81E1E] hover:underline whitespace-nowrap shrink-0"
+            >
+              新窗口预览高清长图 →
+            </a>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">

@@ -989,3 +989,42 @@ export function getNextBeijingSchedule(
     countdownMs,
   };
 }
+
+/**
+ * Authoritative Beijing-time trading-day guard for scheduled A-share pushes.
+ * Skips Sat/Sun immediately and skips statutory holidays whenever Fuyao's latest
+ * trade_date is older than today's Beijing calendar date.
+ */
+export function evaluateTradingDayPushGuard(params: {
+  now?: Date;
+  tradeDate?: string;
+  dataSource?: 'fuyao_live' | 'cached_snapshot';
+  force?: boolean;
+}): { shouldPush: boolean; reason?: string; bjDateStr: string } {
+  const bj = getBeijingParts(params.now ?? new Date());
+  if (params.force) {
+    return { shouldPush: true, bjDateStr: bj.dateStr };
+  }
+  if (bj.dayOfWeek === 0 || bj.dayOfWeek === 6) {
+    return {
+      shouldPush: false,
+      bjDateStr: bj.dateStr,
+      reason: `今日 ${bj.dateStr} 为周末休市，已跳过定时推送`,
+    };
+  }
+  if (params.dataSource === 'cached_snapshot') {
+    return {
+      shouldPush: false,
+      bjDateStr: bj.dateStr,
+      reason: `未获取到实时行情（当前仅缓存快照），已跳过今日 ${bj.dateStr} 定时推送以免误发旧数据`,
+    };
+  }
+  if (params.tradeDate && params.tradeDate !== bj.dateStr) {
+    return {
+      shouldPush: false,
+      bjDateStr: bj.dateStr,
+      reason: `今日 ${bj.dateStr} 非 A 股交易日（最新行情日期为 ${params.tradeDate}），已跳过定时推送`,
+    };
+  }
+  return { shouldPush: true, bjDateStr: bj.dateStr };
+}

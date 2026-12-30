@@ -2,8 +2,8 @@ name: Daily A-Share Post-Market Push (18:00 CST)
 
 on:
   schedule:
-    # UTC 10:00 = 北京时间 18:00，仅周一至周五执行
-    - cron: '0 10 * * 1-5'
+    # UTC 10:11 = 北京时间 18:11（避开整点队列拥堵，仅周一至周五执行；脚本内另含法定节假日/交易日校验）
+    - cron: '11 10 * * 1-5'
   workflow_dispatch:
 
 permissions:

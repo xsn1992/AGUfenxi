@@ -2,16 +2,20 @@ import type {
   DailyHistorySnapshot,
   DragonTigerStock,
   EmotionCycleMetrics,
+  ExecutiveDecisionSignal,
   HistoricalBar,
   IndexRaw,
   LimitDownStock,
   LimitDownStructure,
   MarketLimitStats,
+  MarketSentimentOverall,
+  MoneyEffectMetrics,
   SectorRotationItem,
   SectorRotationSummary,
   SectorScore,
   SmartMoneySectorItem,
   SmartMoneySummary,
+  TomorrowForecast,
   TopBottomPayload,
   TrendRiskSwitch,
 } from '../types/market';
@@ -517,3 +521,144 @@ export function computeTrendRiskSwitch(
     indexFlags,
   };
 }
+
+/**
+ * 5) Executive 3-second decision signal: reconciles short-term emotion vs index trend,
+ * highlights conflicts, focus/caution sectors, and concrete next-day execution rules.
+ */
+export function computeExecutiveDecisionSignal(params: {
+  marketSentiment: MarketSentimentOverall;
+  limitStats: MarketLimitStats;
+  topBottom: TopBottomPayload;
+  forecast: TomorrowForecast;
+  sectors: SectorScore[];
+  trendRisk?: TrendRiskSwitch;
+  emotionCycle?: EmotionCycleMetrics;
+  moneyEffect?: MoneyEffectMetrics;
+  sectorRotation?: SectorRotationSummary;
+  limitDownStructure?: LimitDownStructure;
+  smartMoney?: SmartMoneySummary;
+}): ExecutiveDecisionSignal {
+  const {
+    marketSentiment,
+    limitStats,
+    topBottom,
+    forecast,
+    sectors,
+    trendRisk,
+    emotionCycle,
+    moneyEffect,
+    sectorRotation,
+    limitDownStructure,
+    smartMoney,
+  } = params;
+
+  const primary =
+    topBottom.indices.find((i) => i.thscode === topBottom.primaryIndexCode) || topBottom.indices[0];
+  const sentScore = marketSentiment.score;
+  const riskCap = trendRisk?.riskCapPositionPct ?? 70;
+  const trendMode = trendRisk?.mode ?? 'choppy';
+  const cyclePhase = emotionCycle?.phase ?? 'chaos';
+  const downPressure = limitDownStructure?.pressureLevel ?? 'mild';
+
+  let signal: ExecutiveDecisionSignal['signal'] = 'balance';
+  let signalLabel: ExecutiveDecisionSignal['signalLabel'] = '谨慎轮动';
+  let hasConflict = false;
+  let conflictTitle: string | null = null;
+
+  if (trendMode === 'defense' && (sentScore >= 58 || cyclePhase === 'main_rise')) {
+    signal = 'selective';
+    signalLabel = '轻指数重主线';
+    hasConflict = true;
+    conflictTitle = `短线情绪偏暖(${sentScore}分/${emotionCycle?.phaseLabel ?? '活跃'}) vs 趋势破位(${trendRisk?.aboveMa20Count ?? 0}/${trendRisk?.totalIndices ?? 8}站上MA20)`;
+  } else if (trendMode === 'defense' && (downPressure === 'severe' || sentScore < 42)) {
+    signal = 'defense';
+    signalLabel = '防守观望';
+  } else if (trendMode === 'tailwind' && sentScore >= 60 && downPressure !== 'severe' && cyclePhase !== 'ebb_tide') {
+    signal = 'attack';
+    signalLabel = '积极进攻';
+  } else if (cyclePhase === 'ebb_tide' || downPressure === 'severe') {
+    signal = 'defense';
+    signalLabel = '防守观望';
+    if (topBottom.overallRiskScore <= 38) {
+      hasConflict = true;
+      conflictTitle = `指数位置偏低(${topBottom.overallRiskScore}分) vs 短线退潮(跌停${limitStats.limitDownCount}家)`;
+    }
+  } else {
+    signal = 'balance';
+    signalLabel = '谨慎轮动';
+    if (trendMode === 'tailwind' && sentScore < 45) {
+      hasConflict = true;
+      conflictTitle = `趋势尚在多头(${trendRisk?.aboveMa20Count ?? 0}/${trendRisk?.totalIndices ?? 8}站上MA20) vs 短线情绪偏冷(${sentScore}分)`;
+    }
+  }
+
+  // Reconcile theoretical position band against trend/volatility risk cap
+  const bandNums = forecast.recommendedPositionPct.match(/\d+/g)?.map(Number) || [];
+  const rawHigh = bandNums.length >= 2 ? bandNums[1] : bandNums[0] ?? 60;
+  const effectivePositionBand =
+    rawHigh > riskCap
+      ? `≤ ${riskCap}%（原模型 ${forecast.recommendedPositionPct}，已按${trendRisk?.modeLabel ?? '风控'}收敛）`
+      : forecast.recommendedPositionPct;
+
+  const crowdedSet = new Set(sectorRotation?.crowdedSectors || []);
+  const focusDirections = sectors
+    .filter((s) => s.category === 'strong_main' || s.category === 'active_rotation')
+    .sort((a, b) => {
+      const ac = crowdedSet.has(a.name) ? 1 : 0;
+      const bc = crowdedSet.has(b.name) ? 1 : 0;
+      if (ac !== bc) return ac - bc;
+      return b.score - a.score;
+    })
+    .slice(0, 2)
+    .map((s) => `${s.name}(${s.score}分${crowdedSet.has(s.name) ? '·防拥挤' : ''})`);
+
+  const cautionNames = new Set<string>();
+  for (const name of sectorRotation?.crowdedSectors || []) {
+    if (cautionNames.size < 2) cautionNames.add(`${name}(拥挤分歧)`);
+  }
+  for (const s of [...sectors].reverse()) {
+    if (cautionNames.size >= 3) break;
+    if (s.category === 'risk_avoid') cautionNames.add(`${s.name}(弱势)`);
+  }
+  const cautionDirections = [...cautionNames].slice(0, 3);
+
+  const moneyText = moneyEffect
+    ? `赚钱效应 ${moneyEffect.score}分(${moneyEffect.label})`
+    : `封板率 ${(limitStats.sealRate * 100).toFixed(1)}%`;
+  const lhbText = smartMoney ? `，龙虎榜「${smartMoney.overallLabel}」` : '';
+
+  const coreThesis = hasConflict
+    ? `当前出现多空背离：${conflictTitle}。${moneyText}${lhbText}；建议不追高后排跟风，总风险暴露收敛至 ${riskCap}% 以内。`
+    : `当前综合信号「${signalLabel}」：短线周期「${emotionCycle?.phaseLabel ?? '震荡'}」，趋势开关「${trendRisk?.modeLabel ?? '震荡'}」，${moneyText}${lhbText}，参考仓位 ${effectivePositionBand}。`;
+
+  const actionRules: ExecutiveDecisionSignal['actionRules'] = [
+    {
+      stage: '开盘验证',
+      detail: `盯住昨日涨停溢价与开盘跌停家数：若跌停扩容超 ${Math.max(25, limitStats.limitDownCount + 10)} 家或封板率跌破 65%，暂停新开仓。`,
+    },
+    {
+      stage: '盘中节奏',
+      detail: primary
+        ? `${primary.shortName}下方低吸锚点 ${primary.bottomAnchor}、上方减仓锚点 ${primary.topAnchor}；无量冲高宜兑现，放量突破再跟随。`
+        : '围绕强主线前排低吸轮动，无量脉冲以兑现为主。',
+    },
+    {
+      stage: '风控铁律',
+      detail: `单段回撤警戒 -${trendRisk?.drawdownWarningPct ?? 4.5}%（基于均ATR ${trendRisk?.avgAtrPct ?? 1.8}%），严格遵守总仓位上限 ≤${riskCap}%。`,
+    },
+  ];
+
+  return {
+    signal,
+    signalLabel,
+    effectivePositionBand,
+    hasConflict,
+    conflictTitle,
+    coreThesis,
+    focusDirections,
+    cautionDirections,
+    actionRules,
+  };
+}
+

@@ -27,6 +27,7 @@ import {
 import { buildTopBottomPayload } from '../src/lib/topBottomEngine';
 import { buildDecisionInsightsBase } from '../src/lib/decisionEngine';
 import {
+  computeExecutiveDecisionSignal,
   computeLimitDownStructure,
   computeSectorRotation,
   computeSmartMoneyConsensus,
@@ -170,6 +171,19 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     bundle.limitStats.limitDownCount
   );
   decisionInsights.trendRisk = computeTrendRiskSwitch(bundle.indices, topBottom);
+  decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
+    marketSentiment,
+    limitStats: bundle.limitStats,
+    topBottom,
+    forecast,
+    sectors,
+    trendRisk: decisionInsights.trendRisk,
+    emotionCycle: decisionInsights.emotionCycle,
+    moneyEffect: decisionInsights.moneyEffect,
+    sectorRotation: decisionInsights.sectorRotation,
+    limitDownStructure: decisionInsights.limitDownStructure,
+    smartMoney: decisionInsights.smartMoney,
+  });
 
   return {
     tradeDate: bundle.tradeDate,
@@ -606,6 +620,25 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   };
 }
 
+function finalizeOverview(payload: MarketOverviewPayload): MarketOverviewPayload {
+  if (payload.decisionInsights) {
+    payload.decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
+      marketSentiment: payload.marketSentiment,
+      limitStats: payload.limitStats,
+      topBottom: payload.topBottom,
+      forecast: payload.forecast,
+      sectors: payload.sectors,
+      trendRisk: payload.decisionInsights.trendRisk,
+      emotionCycle: payload.decisionInsights.emotionCycle,
+      moneyEffect: payload.decisionInsights.moneyEffect,
+      sectorRotation: payload.decisionInsights.sectorRotation,
+      limitDownStructure: payload.decisionInsights.limitDownStructure,
+      smartMoney: payload.decisionInsights.smartMoney,
+    });
+  }
+  return payload;
+}
+
 export async function getMarketOverview(forceRefresh = false): Promise<MarketOverviewPayload> {
   const apiKey = process.env.FUYAO_API_KEY?.trim();
 
@@ -619,25 +652,26 @@ export async function getMarketOverview(forceRefresh = false): Promise<MarketOve
   if (apiKey) {
     try {
       const liveBundle = await fetchLiveFuyaoBundle(apiKey);
-      const payload = attachHistoryInsights(
-        buildMarketOverview(liveBundle),
-        liveBundle.prevStockSnapshots
+      const payload = finalizeOverview(
+        attachHistoryInsights(buildMarketOverview(liveBundle), liveBundle.prevStockSnapshots)
       );
       cachedOverview = { payload, fetchedAt: Date.now() };
       return payload;
     } catch (err) {
-      const seed = attachHistoryInsights(
-        buildMarketOverview({
-          ...buildSeedMarketInput(),
-          dataSourceNote: `扶摇实时接口请求失败（${err instanceof Error ? err.message : '网络异常'}），暂展示 2026-12-28 收盘缓存快照`,
-        })
+      const seed = finalizeOverview(
+        attachHistoryInsights(
+          buildMarketOverview({
+            ...buildSeedMarketInput(),
+            dataSourceNote: `扶摇实时接口请求失败（${err instanceof Error ? err.message : '网络异常'}），暂展示 2026-12-28 收盘缓存快照`,
+          })
+        )
       );
       cachedOverview = { payload: seed, fetchedAt: Date.now() };
       return seed;
     }
   }
 
-  const seed = attachHistoryInsights(buildMarketOverview(buildSeedMarketInput()));
+  const seed = finalizeOverview(attachHistoryInsights(buildMarketOverview(buildSeedMarketInput())));
   cachedOverview = { payload: seed, fetchedAt: Date.now() };
   return seed;
 }

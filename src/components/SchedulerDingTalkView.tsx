@@ -104,6 +104,7 @@ export function SchedulerDingTalkView({
   const sectorsPngUrl = `/api/charts/sectors/${tradeDate}.png?v=${chartVersion}`;
   const conceptsPngUrl = `/api/charts/concepts/${tradeDate}.png?v=${chartVersion}`;
   const positionsPngUrl = `/api/charts/positions/${tradeDate}.png?v=${chartVersion}`;
+  const douyinPosterPngUrl = `/api/charts/douyin/poster/${tradeDate}.png?v=${chartVersion}`;
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -340,6 +341,37 @@ export function SchedulerDingTalkView({
             />
           </div>
         </figure>
+
+        <div className="pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-md border border-slate-200 bg-slate-50">
+            <div className="space-y-1">
+              <div className="text-xs font-semibold text-slate-900">
+                附赠图 6（钉钉第 3 条直推）：5 合 1 高清抖音竖版长海报（合规去敏版）
+              </div>
+              <p className="text-[11px] text-slate-500">
+                将 5 大竖版模块无缝拼接为一张 1440px 宽超清长图，仅保留顶部统一版权与底部免责声明，适合手机端一滑到底及抖音图文发布。
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={douyinPosterPngUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-md hover:bg-slate-50 transition-colors whitespace-nowrap"
+              >
+                预览高清长图
+              </a>
+              <a
+                href={`/api/charts/douyin/poster/${tradeDate}.png?download=1&v=${chartVersion}`}
+                download={`douyin-poster-5in1-${tradeDate}.png`}
+                className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载长海报
+              </a>
+            </div>
+          </div>
+        </div>
       </section>
 
       {/* Main Split: Config Form + Live DingTalk Payload Tester */}
@@ -531,26 +563,29 @@ export function SchedulerDingTalkView({
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5 text-sm">
           <div className="p-4 rounded-md border border-slate-200 space-y-2">
-            <div className="font-semibold text-slate-900">方案 A：GitHub Actions 全免费无服务器推送（最推荐）</div>
+            <div className="font-semibold text-slate-900">方案 A：GitHub Actions 全免费无服务器推送（已错峰 18:11）</div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              无需购买服务器，也不怕网页休眠。仓库内已内置工作流文件 <span className="font-mono text-slate-800">.github/workflows/daily-a-share-report.yml</span>，每个工作日北京时间 18:00（UTC 10:00）自动启动：
+              无需购买服务器，也不怕网页休眠。仓库内 <span className="font-mono text-slate-800">.github/workflows/daily-a-share-report.yml</span> 已改为工作日北京时间 18:11（<span className="font-mono">11 10 * * 1-5</span>，避开整点高峰排队，且内置 A 股交易日校验，周末与法定节假日自动跳过）：
             </p>
             <ol className="text-xs text-slate-600 space-y-1 list-decimal list-inside leading-relaxed">
-              <li>将本项目推送到你的 GitHub 仓库（公开库完全无限免费）。</li>
-              <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（推荐同时填入 <span className="font-mono">DINGTALK_APP_KEY</span>、<span className="font-mono">DINGTALK_APP_SECRET</span> 启用钉钉 <span className="font-mono">media_id</span> 免预热直传；可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
-              <li>到点自动拉取行情数据并渲染五张高清 PNG 图片；若已配置应用凭证，直接上传钉钉素材库换取 <span className="font-mono">media_id</span> 秒开推送（免 Git 提交与 CDN 预热）；未配置时自动回退至国内加速镜像，并按「文字复盘 + 分批图解」发送。</li>
+              <li>将最新代码推送到你的 GitHub 仓库（公开库免费），使错峰时间、交易日校验与 5 合 1 抖音长图生效。</li>
+              <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（推荐同时填入 <span className="font-mono">DINGTALK_APP_KEY</span>、<span className="font-mono">DINGTALK_APP_SECRET</span> 启用钉钉 <span className="font-mono">media_id</span> 秒传；可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
+              <li>到点自动拉取行情并分 3 条发送至钉钉：5 张横版高清图（1/3、2/3）+ 5 合 1 高清抖音竖版长海报（3/3）。</li>
             </ol>
+            <p className="text-[11px] text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded px-2.5 py-1.5 leading-relaxed">
+              提示：若此前总在凌晨收到推送，是因为 GitHub Actions 整点定时任务常排队数小时；现已错峰至 18:11，如需分秒不差准点 18:00，建议采用右侧方案 B 的 cron-job.org 触发。
+            </p>
           </div>
 
           <div className="p-4 rounded-md border border-slate-200 space-y-2">
-            <div className="font-semibold text-slate-900">方案 B：免费托管网页 + 外部定时唤醒</div>
+            <div className="font-semibold text-slate-900">方案 B：准点 18:00 触发（cron-job.org 免费唤醒）</div>
             <p className="text-xs text-slate-600 leading-relaxed">
-              如果你希望同时拥有可随时打开查看的在线看板，可将项目部署到 Render（免费层）或 Railway / Zeabur，再通过外部免费定时服务触发：
+              如果你希望每天工作日准点北京时间 18:00 收到推送（无 GitHub 排队延迟），可将项目部署到 Render（免费层）或 Railway / Zeabur，再由外部免费定时服务触发：
             </p>
             <ol className="text-xs text-slate-600 space-y-1 list-decimal list-inside leading-relaxed">
               <li>部署时配置环境变量 <span className="font-mono">FUYAO_API_KEY</span>、<span className="font-mono">DINGTALK_WEBHOOK_URL</span>、<span className="font-mono">CRON_SECRET</span>（自定义随机口令）。</li>
-              <li>在 <span className="font-mono">cron-job.org</span>（免费）新建工作日 18:00 定时任务，发送 <span className="font-mono">POST /api/cron/daily-report</span> 并附带请求头 <span className="font-mono">Authorization: Bearer 你的CRON_SECRET</span>。</li>
-              <li>即使服务休眠，定时请求也会唤醒容器完成分析、出图并推送到钉钉。</li>
+              <li>在 <span className="font-mono">cron-job.org</span>（免费）将时区设为 <span className="font-mono">Asia/Shanghai</span>、周一至周五 18:00，发送 <span className="font-mono">POST /api/cron/daily-report</span> 并附带请求头 <span className="font-mono">Authorization: Bearer 你的CRON_SECRET</span>。</li>
+              <li>接口内置交易日校验：法定休市日或未拿到当日实时行情时自动跳过不误推；需强制补发时可加 <span className="font-mono">?force=1</span>。</li>
             </ol>
           </div>
         </div>

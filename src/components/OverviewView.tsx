@@ -128,6 +128,92 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
         </div>
       </section>
 
+      {/* Row 1.2: Executive 3-Second Decision Signal & Execution Discipline Card */}
+      {decisionInsights?.executiveDecision && (() => {
+        const exec = decisionInsights.executiveDecision;
+        const tone =
+          exec.signal === 'attack'
+            ? {
+                border: 'border-l-[#C81E1E]',
+                badge: 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]',
+                dot: 'bg-[#C81E1E]',
+              }
+            : exec.signal === 'selective'
+              ? {
+                  border: 'border-l-[#D97706]',
+                  badge: 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]',
+                  dot: 'bg-[#D97706]',
+                }
+              : exec.signal === 'defense'
+                ? {
+                    border: 'border-l-[#0E7C5A]',
+                    badge: 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]',
+                    dot: 'bg-[#0E7C5A]',
+                  }
+                : {
+                    border: 'border-l-[#475569]',
+                    badge: 'bg-slate-50 border-slate-200 text-slate-700',
+                    dot: 'bg-slate-500',
+                  };
+        return (
+          <section
+            aria-label="一屏决策红绿灯与执行纪律"
+            className={`bg-white border border-slate-200 border-l-4 ${tone.border} rounded-lg p-5 space-y-4`}
+          >
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="text-sm font-semibold text-slate-900">一屏决策红绿灯</span>
+                <span
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 text-xs font-semibold rounded-sm border ${tone.badge}`}
+                >
+                  <span className={`w-2 h-2 rounded-full ${tone.dot}`} aria-hidden="true" />
+                  {exec.signalLabel}
+                </span>
+                {exec.hasConflict && exec.conflictTitle && (
+                  <span className="text-[11px] font-medium px-2 py-0.5 rounded-sm bg-[#FFFBEB] border border-[#FDE68A] text-[#92400E]">
+                    多空背离：{exec.conflictTitle}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 text-xs shrink-0">
+                <span className="text-slate-500">收敛后总仓位上限</span>
+                <span className="font-mono font-semibold text-slate-900 bg-slate-50 border border-slate-200 px-2.5 py-0.5 rounded-sm">
+                  {exec.effectivePositionBand}
+                </span>
+              </div>
+            </div>
+
+            <p className="text-xs text-slate-700 leading-relaxed">{exec.coreThesis}</p>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 pt-3 border-t border-slate-100">
+              <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-[#FEF2F2]/50 border border-[#FECACA]/70 rounded-md px-3 py-2.5">
+                  <div className="text-[11px] font-semibold text-[#C81E1E] mb-1">优先关注（剔除过热拥挤）</div>
+                  <div className="text-xs text-slate-800 leading-relaxed">
+                    {exec.focusDirections.length > 0 ? exec.focusDirections.join('、') : '暂无明显共振主线'}
+                  </div>
+                </div>
+                <div className="bg-[#F0FDF4]/60 border border-[#BBF7D0]/80 rounded-md px-3 py-2.5">
+                  <div className="text-[11px] font-semibold text-[#0E7C5A] mb-1">谨慎回避 / 拥挤预警</div>
+                  <div className="text-xs text-slate-800 leading-relaxed">
+                    {exec.cautionDirections.length > 0 ? exec.cautionDirections.join('、') : '当前无显著拥挤回避方向'}
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-7 grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                {exec.actionRules.map((rule) => (
+                  <div key={rule.stage} className="bg-slate-50 border border-slate-200/80 rounded-md px-3 py-2.5">
+                    <div className="text-[11px] font-semibold text-slate-900 mb-1">{rule.stage}</div>
+                    <p className="text-[11px] text-slate-600 leading-relaxed">{rule.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
       {/* Row 1.5: Yesterday Forecast Review Closed-Loop */}
       {decisionInsights && (
         <section className="bg-white border border-slate-200 rounded-lg px-5 py-4">

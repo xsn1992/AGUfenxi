@@ -8,6 +8,7 @@ import {
   buildTomorrowForecast,
   classifySentiment,
   computeIntradayPosition,
+  evaluateTradingDayPushGuard,
   getBeijingParts,
   getNextBeijingSchedule,
   sanitizeDouyinCopy,
@@ -208,3 +209,30 @@ test('sanitizeDouyinCopy removes banned Douyin terms, stock codes, and caps at 2
   assert.ok(clean.includes('仅供参考，不提供任何建议'));
   assert.ok(!/荐股|老师|私信|加群|微信|VX|必涨|稳赚|抄底|买入|000001\.SH|600519/.test(clean));
 });
+
+test('evaluateTradingDayPushGuard skips weekends, cached snapshots, and holidays unless forced', () => {
+  // Saturday 2026-12-26 18:00 CST (10:00 UTC)
+  const sat = evaluateTradingDayPushGuard({ now: new Date('2026-12-26T10:00:00Z'), tradeDate: '2026-12-25', dataSource: 'fuyao_live' });
+  assert.equal(sat.shouldPush, false);
+  assert.match(sat.reason || '', /周末/);
+
+  // Tuesday 2026-12-29 18:00 CST with cached snapshot
+  const cached = evaluateTradingDayPushGuard({ now: new Date('2026-12-29T10:00:00Z'), tradeDate: '2026-12-29', dataSource: 'cached_snapshot' });
+  assert.equal(cached.shouldPush, false);
+  assert.match(cached.reason || '', /缓存快照/);
+
+  // Statutory holiday simulation: weekday 2026-12-29 but Fuyao latest tradeDate is 2026-12-28
+  const holiday = evaluateTradingDayPushGuard({ now: new Date('2026-12-29T10:00:00Z'), tradeDate: '2026-12-28', dataSource: 'fuyao_live' });
+  assert.equal(holiday.shouldPush, false);
+  assert.match(holiday.reason || '', /非 A 股交易日/);
+
+  // Force bypasses all checks
+  const forced = evaluateTradingDayPushGuard({ now: new Date('2026-12-26T10:00:00Z'), tradeDate: '2026-12-25', dataSource: 'cached_snapshot', force: true });
+  assert.equal(forced.shouldPush, true);
+
+  // Valid live trading day passes
+  const live = evaluateTradingDayPushGuard({ now: new Date('2026-12-29T10:00:00Z'), tradeDate: '2026-12-29', dataSource: 'fuyao_live' });
+  assert.equal(live.shouldPush, true);
+  assert.equal(live.bjDateStr, '2026-12-29');
+});
+

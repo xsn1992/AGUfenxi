@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   computeEmotionCycle,
+  computeExecutiveDecisionSignal,
   computeLimitDownStructure,
   computeSectorRotation,
   computeSmartMoneyConsensus,
@@ -327,3 +328,113 @@ test('computeTrendRiskSwitch computes tailwind vs defense modes and ATR-based ri
   assert.equal(defense.modeLabel, '破位防守');
   assert.equal(defense.riskCapPositionPct, 35);
 });
+
+test('computeExecutiveDecisionSignal reconciles emotion vs trend conflict and caps position band', () => {
+  const result = computeExecutiveDecisionSignal({
+    marketSentiment: {
+      score: 67,
+      level: 'warm',
+      label: '偏暖活跃',
+      summary: '',
+      advice: '',
+      maxBoardHeight: 5,
+      upDownRatioLabel: '2:1',
+      components: [],
+    },
+    limitStats: makeLimitStats('2026-12-29', 55, 26, 18, 73, 0.75),
+    topBottom: {
+      tradeDate: '2026-12-29',
+      primaryIndexCode: '000001.SH',
+      overallRiskScore: 48,
+      overallStage: 'balanced',
+      overallStageLabel: '中性震荡',
+      recommendedTotalPositionPct: 50,
+      recommendedTotalPositionBand: '45%-55%',
+      overallVolumeRatio: 1.0,
+      overallVolumeLabel: '平稳',
+      summary: '',
+      indices: [
+        {
+          thscode: '000001.SH',
+          name: '上证指数',
+          shortName: '上证',
+          lastPrice: 3550,
+          pctChange: -0.2,
+          stage: 'balanced',
+          stageLabel: '震荡',
+          riskPositionScore: 48,
+          opportunityScore: 52,
+          suggestedPositionPct: 50,
+          suggestedPositionBand: '45%-55%',
+          bottomAnchor: 3420,
+          topAnchor: 3680,
+          technicals: {} as any,
+          signals: [],
+          zones: [],
+          historySeries: [],
+          verdict: '',
+        },
+      ],
+    },
+    forecast: {
+      overallBias: '偏多试错',
+      recommendedPositionPct: '50%-65%',
+      coreView: '',
+      scenarios: [],
+      keyLevels: [],
+      watchPoints: [],
+    },
+    sectors: [
+      makeSector('881101.TI', '半导体', 3.5, 950, 82),
+      makeSector('881102.TI', '通信设备', 2.8, 500, 78),
+      { ...makeSector('881103.TI', '房地产', -2.1, 180, 32), category: 'risk_avoid', categoryLabel: '弱势回避' },
+    ],
+    trendRisk: {
+      mode: 'defense',
+      modeLabel: '破位防守',
+      totalIndices: 8,
+      aboveMa20Count: 0,
+      aboveMa60Count: 2,
+      avgAtrPct: 1.9,
+      avgDrawdownFrom60dHighPct: -6.2,
+      volatilityLabel: '中波常态',
+      riskCapPositionPct: 35,
+      drawdownWarningPct: 4.2,
+      guidance: '',
+      indexFlags: [],
+    },
+    emotionCycle: {
+      phase: 'main_rise',
+      phaseLabel: '主升发酵',
+      summary: '',
+      hasYesterdayPremium: false,
+      yesterdayLimitUpCount: 0,
+      matchedLimitUpCount: 0,
+      avgOpenPremiumPct: null,
+      avgClosePremiumPct: null,
+      brokenBigDropRatePct: null,
+      yesterdayBreakCount: 0,
+      limitBreakNextAvgPct: null,
+    },
+    sectorRotation: {
+      items: [],
+      historyCount: 3,
+      leadingCount: 1,
+      improvingCount: 0,
+      weakeningCount: 1,
+      laggingCount: 1,
+      crowdedSectors: ['半导体'],
+      summary: '',
+    },
+  });
+
+  assert.equal(result.signal, 'selective');
+  assert.equal(result.signalLabel, '轻指数重主线');
+  assert.equal(result.hasConflict, true);
+  assert.match(result.effectivePositionBand, /≤ 35%/);
+  assert.ok(result.focusDirections[0].startsWith('通信设备'));
+  assert.ok(result.cautionDirections.some((d) => d.includes('半导体')));
+  assert.ok(result.cautionDirections.some((d) => d.includes('房地产')));
+  assert.equal(result.actionRules.length, 3);
+});
+

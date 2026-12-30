@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDouyinConceptsSvg,
+  buildDouyinLongPosterSvg,
   buildDouyinOverviewSvg,
   buildDouyinPositionsSvg,
   buildDouyinSectorsSvg,
@@ -54,3 +55,22 @@ test('all 5 Douyin 3:4 vertical SVG cards satisfy full content parity, branding,
     assert.deepEqual(violations, [], `${card.name} has Douyin OCR violations: ${violations.join(', ')}`);
   }
 });
+
+test('buildDouyinLongPosterSvg stitches all 5 sections with single unified header/footer and passes OCR compliance', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const poster = buildDouyinLongPosterSvg(payload);
+
+  assert.ok(poster.startsWith('<?xml version="1.0"'));
+  assert.ok(poster.includes('viewBox="0 0 1080 '));
+  assert.ok(!poster.includes('NaN'));
+  assert.equal(poster.split(HEADER_COPYRIGHT).length - 1, 1, 'should have exactly one top copyright header');
+  assert.equal(poster.split(HEADER_SOURCE).length - 1, 1, 'should have exactly one data source header');
+  assert.equal(poster.split(FOOTER_TEXT).length - 1, 1, 'should have exactly one bottom disclaimer footer');
+  for (const tag of ['01', '02', '03', '04', '05']) {
+    assert.ok(poster.includes(`<!-- Section ${tag} Divider -->`), `missing section ${tag} divider`);
+    assert.ok(poster.includes(`<!-- Section ${tag} Body -->`), `missing section ${tag} body`);
+  }
+  const violations = checkDouyinSvgCompliance(poster);
+  assert.deepEqual(violations, [], `long poster has Douyin OCR violations: ${violations.join(', ')}`);
+});
+
