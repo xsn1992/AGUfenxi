@@ -32,6 +32,7 @@ import {
 } from './src/lib/quantEngine';
 import {
   buildConceptsCardSvg,
+  buildDeepRadarCardSvg,
   buildOverviewCardSvg,
   buildPositionsCardSvg,
   buildSectorsCardSvg,
@@ -96,6 +97,7 @@ function attachChartImagesToMarkdown(
   const sectorsImg = `${baseUrl}/api/charts/sectors/${tradeDate}.png?v=${ts}`;
   const conceptsImg = `${baseUrl}/api/charts/concepts/${tradeDate}.png?v=${ts}`;
   const positionsImg = `${baseUrl}/api/charts/positions/${tradeDate}.png?v=${ts}`;
+  const deepImg = `${baseUrl}/api/charts/deep/${tradeDate}.png?v=${ts}`;
   const douyinPosterImg = `${baseUrl}/api/charts/douyin/poster/${tradeDate}.png?v=${ts}`;
   const imagesBlock = [
     `![A股收盘总览](${overviewImg})`,
@@ -108,7 +110,9 @@ function attachChartImagesToMarkdown(
     '',
     `![顶底量化定位与阶梯仓位分布](${positionsImg})`,
     '',
-    `![抖音5合1高清竖版合图长海报](${douyinPosterImg})`,
+    `![深度决策雷达（资金斜率 · 背离补涨 · 相似胜率）](${deepImg})`,
+    '',
+    `![抖音6合1高清竖版合图长海报](${douyinPosterImg})`,
     '',
     '---',
     '',
@@ -186,7 +190,8 @@ async function runDailyPipeline(params: {
     { label: '行业板块五维评分', filePath: charts.sectorsPath },
     { label: '概念题材热度与炸板监控', filePath: charts.conceptsPath },
     { label: '顶底定位与仓位分布', filePath: charts.positionsPath },
-    { label: '抖音5合1高清竖版长海报', filePath: douyinPoster.filePath },
+    { label: '深度决策雷达（资金斜率·背离补涨·相似胜率）', filePath: charts.deepPath },
+    { label: '抖音6合1高清竖版长海报', filePath: douyinPoster.filePath },
   ];
 
   let sendRes = { ok: false, message: '' };
@@ -207,8 +212,8 @@ async function runDailyPipeline(params: {
       });
       const groups = [
         { title: `${overview.tradeDate} ${creds.keyword}图解（1/3）`, items: uploaded.slice(0, 3) },
-        { title: `${overview.tradeDate} ${creds.keyword}图解（2/3）`, items: uploaded.slice(3, 5) },
-        { title: `${overview.tradeDate} ${creds.keyword}抖音竖版长图（3/3）`, items: uploaded.slice(5) },
+        { title: `${overview.tradeDate} ${creds.keyword}图解（2/3）`, items: uploaded.slice(3, 6) },
+        { title: `${overview.tradeDate} ${creds.keyword}抖音竖版长图（3/3）`, items: uploaded.slice(6) },
       ];
       for (const g of groups) {
         if (g.items.length === 0) continue;
@@ -225,7 +230,7 @@ async function runDailyPipeline(params: {
           ].join('\n'),
         });
       }
-      detailMsg = `${sendRes.message}（media_id 直传 5 张横图 + 抖音 5 合 1 高清竖版长图）`;
+      detailMsg = `${sendRes.message}（media_id 直传 6 张横图 + 抖音 6 合 1 高清竖版长图）`;
     } catch (err) {
       console.warn('media_id 直传失败，回退公网 URL 模式:', err instanceof Error ? err.message : err);
     }
@@ -247,7 +252,7 @@ async function runDailyPipeline(params: {
     detailMsg = imgResult.reason
       ? `${sendRes.message}（${imgResult.reason}）`
       : imgResult.attached
-        ? `${sendRes.message}（已附五张横图 + 抖音 5 合 1 高清竖版长图）`
+        ? `${sendRes.message}（已附六张横图 + 抖音 6 合 1 高清竖版长图）`
         : sendRes.message;
   }
 
@@ -306,14 +311,14 @@ async function startServer() {
       if (req.query.download === '1') {
         res.setHeader(
           'Content-Disposition',
-          `attachment; filename="douyin-poster-5in1-${tradeDate}.png"`
+          `attachment; filename="douyin-poster-6in1-${tradeDate}.png"`
         );
       }
       res.setHeader('Cache-Control', 'public, max-age=300');
       res.send(buffer);
     } catch (err) {
       res.status(500).json({
-        error: err instanceof Error ? err.message : '生成抖音 5 合 1 长海报失败',
+        error: err instanceof Error ? err.message : '生成抖音 6 合 1 长海报失败',
       });
     }
   });
@@ -328,7 +333,8 @@ async function startServer() {
         kind !== 'sentiment' &&
         kind !== 'sectors' &&
         kind !== 'concepts' &&
-        kind !== 'positions'
+        kind !== 'positions' &&
+        kind !== 'deep'
       ) {
         res.status(404).json({ error: '无效的抖音图表类型' });
         return;
@@ -376,7 +382,8 @@ async function startServer() {
         kind !== 'sentiment' &&
         kind !== 'sectors' &&
         kind !== 'concepts' &&
-        kind !== 'positions'
+        kind !== 'positions' &&
+        kind !== 'deep'
       ) {
         res.status(404).json({ error: '无效的图表类型' });
         return;
@@ -399,7 +406,9 @@ async function startServer() {
                 ? buildSectorsCardSvg(overview)
                 : kind === 'concepts'
                   ? buildConceptsCardSvg(overview)
-                  : buildPositionsCardSvg(overview);
+                  : kind === 'positions'
+                    ? buildPositionsCardSvg(overview)
+                    : buildDeepRadarCardSvg(overview);
         res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
         res.setHeader('Cache-Control', 'public, max-age=300');
         res.send(svg);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildConceptsCardSvg,
+  buildDeepRadarCardSvg,
   buildOverviewCardSvg,
   buildPositionsCardSvg,
   buildSectorsCardSvg,
@@ -100,6 +101,23 @@ test('buildPositionsCardSvg renders price channel, 5-zone position ladder, and 8
   assert.ok(svg.includes('点位阶梯仓位分布图'));
   assert.ok(svg.includes('八大核心指数顶底位置与量价总览'));
   assert.ok(svg.includes('量比'));
+  assert.ok(!svg.includes('NaN'));
+});
+
+test('buildDeepRadarCardSvg renders money-flow slopes, leader divergence radar, and historical analogs without NaN', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const svg = buildDeepRadarCardSvg(payload);
+  assert.ok(svg.startsWith('<?xml version="1.0"'));
+  assert.ok(svg.includes('</svg>'));
+  assert.ok(svg.includes('深度决策雷达 · 资金斜率 · 背离补涨 · 相似胜率'));
+  assert.ok(svg.includes(HEADER_COPYRIGHT));
+  assert.ok(svg.includes(HEADER_SOURCE));
+  assert.ok(svg.includes(FOOTER_TEXT));
+  assert.ok(!svg.includes('量化'));
+  assert.ok(svg.includes('行业资金流 3/5 日净流入斜率'));
+  assert.ok(svg.includes('领涨板块与龙头股背离 / 补涨雷达'));
+  assert.ok(svg.includes('历史相似盘面匹配与次日胜率推演'));
+  assert.ok(svg.includes('CARD 06 / DEEP DECISION RADAR'));
   assert.ok(!svg.includes('NaN'));
 });
 

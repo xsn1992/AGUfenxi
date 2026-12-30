@@ -730,12 +730,33 @@ export function buildBriefArticle500(payload: MarketOverviewPayload): string {
     .slice(0, 4)
     .join('、');
 
+  const di = payload.decisionInsights;
+  const flowInTop = di?.moneyFlowSlopes?.topInflow?.slice(0, 2).map((x) => `${x.name}(${x.flowSlopePct >= 0 ? '+' : ''}${x.flowSlopePct}%/日)`).join('、');
+  const flowPulse = di?.moneyFlowSlopes?.pulseRisks?.slice(0, 2).map((x) => x.name).join('、');
+  const divItems = di?.leaderDivergence?.items?.filter((x) => x.status === 'leader_divergence').slice(0, 2).map((x) => x.name).join('、');
+  const catchItems = di?.leaderDivergence?.items?.filter((x) => x.status === 'catch_up_opportunity').slice(0, 2).map((x) => x.name).join('、');
+  const analog = di?.historicalAnalogs;
+  const analogText =
+    analog && analog.matchCount > 0
+      ? `历史相似盘面匹配（近${analog.lookbackBars}日Top${analog.matchCount}）：T+1收涨概率${analog.horizons[0].winRatePct}%（均${analog.horizons[0].avgReturnPct >= 0 ? '+' : ''}${analog.horizons[0].avgReturnPct}%），T+5收涨概率${analog.horizons[2].winRatePct}%（均${analog.horizons[2].avgReturnPct >= 0 ? '+' : ''}${analog.horizons[2].avgReturnPct}%），统计倾向「${analog.biasLabel}」。`
+      : '';
+
+  const deepSentence = [
+    flowInTop ? `资金斜率连续流入居前：${flowInTop}` : '',
+    flowPulse ? `单日脉冲警惕：${flowPulse}` : '',
+    catchItems ? `低位补涨雷达：${catchItems}` : '',
+    divItems ? `龙头背离预警：${divItems}` : '',
+  ]
+    .filter(Boolean)
+    .join('；');
+
   const lines = [
     `【${payload.tradeDate} A股收盘量化简报】`,
 
     `今日大盘呈现结构分化，上证指数报${sh?.lastPrice.toFixed(2) ?? '-'}点（${(sh?.pctChange ?? 0) >= 0 ? '+' : ''}${sh?.pctChange.toFixed(2) ?? '0'}%），创业板指报${cyb?.lastPrice.toFixed(2) ?? '-'}点（${(cyb?.pctChange ?? 0) >= 0 ? '+' : ''}${cyb?.pctChange.toFixed(2) ?? '0'}%），科创50报${kc?.lastPrice.toFixed(2) ?? '-'}点（${(kc?.pctChange ?? 0) >= 0 ? '+' : ''}${kc?.pctChange.toFixed(2) ?? '0'}%），核心指数合计成交约${Math.round(payload.totalTurnoverYi)}亿元。`,
     `情绪面方面，综合情绪评分${payload.marketSentiment.score}分，处于「${payload.marketSentiment.label}」区间。全市场涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家、炸板${payload.limitStats.limitBreakCount}家（平均回落${payload.limitBreakSummary.avgDrawdownPct.toFixed(1)}%，状态「${payload.limitBreakSummary.riskLabel}」），封板率${(payload.limitStats.sealRate * 100).toFixed(1)}%，连板最高高度${payload.marketSentiment.maxBoardHeight}板。`,
     `行业主线居前为：${top3.map((s) => `${s.name}(${s.score}分/${s.pctChange >= 0 ? '+' : ''}${s.pctChange.toFixed(2)}%)`).join('、')}；概念题材热度居前为：${payload.concepts.slice(0, 3).map((c) => `${c.name}(${c.limitUpMatches}板)`).join('、') || '主线轮动'}；弱势回避方向集中在${bottom2.map((s) => `${s.name}(${s.score}分/${s.pctChange.toFixed(2)}%)`).join('、')}。个股关注锚点：${focusStockNames || '前排连板与机构净买核心'}。`,
+    ...(deepSentence || analogText ? [`深度挖掘：${[deepSentence, analogText].filter(Boolean).join('。')}`] : []),
     `明日展望：模型判断倾向「${payload.forecast.overallBias}」，建议总仓位控制在${payload.forecast.recommendedPositionPct}。操作上聚焦主线分歧低吸，严控高位后排追涨，上证核心支撑${payload.forecast.keyLevels[0]?.support ?? '-'}、阻力${payload.forecast.keyLevels[0]?.resistance ?? '-'}。若早盘高标溢价良好且跌停收敛，可适度积极试错；反之继续以防守为主。`,
     `（量化模型自动生成，仅供参考，不提供任何建议。）`,
   ];
@@ -787,12 +808,17 @@ export function buildDouyinSummary200(payload: MarketOverviewPayload): string {
   const volNote = payload.topBottom?.overallVolumeRatio
     ? `量比${payload.topBottom.overallVolumeRatio.toFixed(2)}（${payload.topBottom.overallVolumeLabel}）`
     : '量能变化平稳';
+  const analog = payload.decisionInsights?.historicalAnalogs;
+  const analogNote =
+    analog && analog.matchCount > 0
+      ? `历史相似盘面次日收涨统计${analog.horizons[0].winRatePct.toFixed(0)}%。`
+      : '';
 
   const raw = [
     `【${datePart}市场数据复盘】`,
-    `今日主要指数呈现结构分化，上证收${sh?.lastPrice.toFixed(2) ?? '-'}点（${shPct}），创业板${cybPct}，合计成交约${turnoverWanYi}万亿，${volNote}。`,
-    `盘面数据看，涨停${payload.limitStats.limitUpCount}家、跌停${payload.limitStats.limitDownCount}家，市场情绪温度${payload.marketSentiment.score}分（${payload.marketSentiment.label}）。`,
-    top2 ? `${top2}等行业相对活跃，板块间轮动明显。` : `各行业间轮动特征明显。`,
+    `上证${sh?.lastPrice.toFixed(2) ?? '-'}（${shPct}），创业板${cybPct}，成交${turnoverWanYi}万亿，${volNote}。`,
+    `涨停${payload.limitStats.limitUpCount}/跌停${payload.limitStats.limitDownCount}，情绪${payload.marketSentiment.score}分（${payload.marketSentiment.label}）。`,
+    top2 ? `${top2}等方向相对活跃，${analogNote}` : analogNote,
     `波动行情注重理性跟踪数据变化。`,
   ].join('');
 
@@ -817,6 +843,32 @@ export function buildDingTalkMarkdown(
     })
     .join('\n');
 
+  const di = payload.decisionInsights;
+  const flowLines: string[] = [];
+  if (di?.moneyFlowSlopes && di.moneyFlowSlopes.historyCount > 0) {
+    const ins = di.moneyFlowSlopes.topInflow.slice(0, 3).map((x) => `${x.name}(${x.flowSlopePct >= 0 ? '+' : ''}${x.flowSlopePct}%/日·${x.consecutiveInflowDays}日)`);
+    const pulses = di.moneyFlowSlopes.pulseRisks.slice(0, 2).map((x) => x.name);
+    const outs = di.moneyFlowSlopes.outflowRisks.slice(0, 2).map((x) => `${x.name}(${x.flowSlopePct}%/日)`);
+    flowLines.push(
+      `- **资金流 3/5 日斜率**：${ins.length > 0 ? `持续流入 ${ins.join(' · ')}` : '暂无持续多日流入行业'}${pulses.length > 0 ? ` ｜ 脉冲警惕 ${pulses.join('、')}` : ''}${outs.length > 0 ? ` ｜ 持续流出 ${outs.join('、')}` : ''}`
+    );
+  }
+  if (di?.leaderDivergence) {
+    const ld = di.leaderDivergence;
+    const divNames = ld.items.filter((x) => x.status === 'leader_divergence').slice(0, 2).map((x) => x.name);
+    const resNames = ld.items.filter((x) => x.status === 'resonance').slice(0, 2).map((x) => x.name);
+    const catNames = ld.items.filter((x) => x.status === 'catch_up_opportunity').slice(0, 2).map((x) => x.name);
+    flowLines.push(
+      `- **背离与补涨雷达**：主升共振 ${resNames.length > 0 ? resNames.join('、') : `${ld.resonanceCount}个`} ｜ 低位补涨 ${catNames.length > 0 ? catNames.join('、') : `${ld.catchUpCount}个`} ｜ 龙头背离 ${divNames.length > 0 ? divNames.join('、') : `${ld.divergenceCount}个`}`
+    );
+  }
+  if (di?.historicalAnalogs && di.historicalAnalogs.matchCount > 0) {
+    const a = di.historicalAnalogs;
+    flowLines.push(
+      `- **历史相似盘面（Top${a.matchCount}/${a.lookbackBars}日）**：T+1 胜率 **${a.horizons[0].winRatePct}%**（均 ${a.horizons[0].avgReturnPct >= 0 ? '+' : ''}${a.horizons[0].avgReturnPct}%）｜ T+3 胜率 **${a.horizons[1].winRatePct}%** ｜ T+5 胜率 **${a.horizons[2].winRatePct}%**（均 ${a.horizons[2].avgReturnPct >= 0 ? '+' : ''}${a.horizons[2].avgReturnPct}%）→ **${a.biasLabel}**`
+    );
+  }
+
   return [
     `### ${title}`,
     `> **交易日**：${payload.tradeDate} ｜ **综合情绪**：${payload.marketSentiment.score} 分（${payload.marketSentiment.label}）`,
@@ -831,6 +883,7 @@ export function buildDingTalkMarkdown(
       ? [`- **热门概念**：${topConcepts.map((c) => `${c.name} ${c.score}分(${c.limitUpMatches}板)`).join(' · ')}`]
       : []),
     `- **注意回避**：${weak2.map((s) => `${s.name} ${s.score}分`).join(' · ')}`,
+    ...(flowLines.length > 0 ? ['', '#### 深度决策雷达（资金斜率 · 背离补涨 · 相似胜率）', ...flowLines] : []),
     '',
     '#### 精炼复盘（约500字）',
     article,
@@ -839,7 +892,7 @@ export function buildDingTalkMarkdown(
     `> ${dyText}`,
     '',
     `#### 明日策略锚点`,
-    `- **研判倾向**：${payload.forecast.overallBias} ｜ **建议仓位**：${payload.forecast.recommendedPositionPct}`,
+    `- **研判倾向**：${payload.forecast.overallBias} ｜ **建议仓位**：${di?.executiveDecision?.effectivePositionBand || payload.forecast.recommendedPositionPct}`,
     `- **量价环境**：量比 ${payload.topBottom?.overallVolumeRatio?.toFixed(2) ?? '-'}（${payload.topBottom?.overallVolumeLabel ?? '平稳'}）`,
     `- **触发条件**：${payload.forecast.scenarios[0]?.name}(${payload.forecast.scenarios[0]?.probability}%) / ${payload.forecast.scenarios[1]?.name}(${payload.forecast.scenarios[1]?.probability}%) / ${payload.forecast.scenarios[2]?.name}(${payload.forecast.scenarios[2]?.probability}%)`,
     '',

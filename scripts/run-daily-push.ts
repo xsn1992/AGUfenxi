@@ -71,6 +71,7 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
     'latest-sectors.png',
     'latest-concepts.png',
     'latest-positions.png',
+    'latest-deep.png',
     'latest-douyin-poster.png',
   ];
   for (const host of hosts) {
@@ -78,7 +79,7 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
     for (let attempt = 1; attempt <= 4; attempt++) {
       const results = await Promise.all(files.map((f) => probeImageUrl(`${base}/${f}`)));
       if (results.every(Boolean)) {
-        console.log(`CDN 全量预热成功 (${files.length}/5): ${base}`);
+        console.log(`CDN 全量预热成功 (${files.length}/${files.length}): ${base}`);
         return base;
       }
       await sleep(2500);
@@ -135,7 +136,7 @@ async function main() {
     }
   }
 
-  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath }, douyinPoster] =
+  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath, deepPath }, douyinPoster] =
     await Promise.all([
       renderAllReportCharts(overview, true),
       renderDouyinPosterPng(overview, true),
@@ -168,7 +169,8 @@ async function main() {
     console.log(`- 行业板块五维评分图: ${sectorsPath} (${fs.statSync(sectorsPath).size} bytes)`);
     console.log(`- 概念题材与炸板监控图: ${conceptsPath} (${fs.statSync(conceptsPath).size} bytes)`);
     console.log(`- 顶底定位与仓位分布图: ${positionsPath} (${fs.statSync(positionsPath).size} bytes)`);
-    console.log(`- 抖音5合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
+    console.log(`- 深度决策雷达图: ${deepPath} (${fs.statSync(deepPath).size} bytes)`);
+    console.log(`- 抖音6合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
     console.log(`- 关键词「${keyword}」: ${hasKw ? '已包含' : '发送时将自动补全前缀'}`);
     return;
@@ -180,7 +182,8 @@ async function main() {
     { label: '行业板块五维评分', filePath: sectorsPath, remoteFile: 'latest-sectors.png' },
     { label: '概念题材热度与炸板监控', filePath: conceptsPath, remoteFile: 'latest-concepts.png' },
     { label: '顶底定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
-    { label: '抖音5合1高清竖版长图', filePath: douyinPoster.filePath, remoteFile: 'latest-douyin-poster.png' },
+    { label: '深度决策雷达（资金斜率·背离补涨·相似胜率）', filePath: deepPath, remoteFile: 'latest-deep.png' },
+    { label: '抖音6合1高清竖版长图', filePath: douyinPoster.filePath, remoteFile: 'latest-douyin-poster.png' },
   ];
 
   const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';
@@ -220,6 +223,7 @@ async function main() {
     fs.copyFileSync(sectorsPath, path.join(pubDir, 'latest-sectors.png'));
     fs.copyFileSync(conceptsPath, path.join(pubDir, 'latest-concepts.png'));
     fs.copyFileSync(positionsPath, path.join(pubDir, 'latest-positions.png'));
+    fs.copyFileSync(deepPath, path.join(pubDir, 'latest-deep.png'));
     fs.copyFileSync(douyinPoster.filePath, path.join(pubDir, 'latest-douyin-poster.png'));
 
     try {
@@ -232,6 +236,7 @@ async function main() {
         'daily-charts/latest-sectors.png',
         'daily-charts/latest-concepts.png',
         'daily-charts/latest-positions.png',
+        'daily-charts/latest-deep.png',
         'daily-charts/latest-douyin-poster.png',
       ]);
 
@@ -302,13 +307,13 @@ async function main() {
       },
       {
         title: `${overview.tradeDate} ${keyword}图解（2/3）`,
-        heading: `### ${overview.tradeDate} ${keyword}图解（2/3：题材 · 顶底仓位）`,
-        items: chartItems.slice(3, 5),
+        heading: `### ${overview.tradeDate} ${keyword}图解（2/3：题材 · 顶底仓位 · 深度雷达）`,
+        items: chartItems.slice(3, 6),
       },
       {
         title: `${overview.tradeDate} ${keyword}抖音竖版长图（3/3）`,
-        heading: `### ${overview.tradeDate} ${keyword}抖音 5 合 1 高清竖版合图长海报`,
-        items: chartItems.slice(5),
+        heading: `### ${overview.tradeDate} ${keyword}抖音 6 合 1 高清竖版合图长海报`,
+        items: chartItems.slice(6),
       },
     ];
 

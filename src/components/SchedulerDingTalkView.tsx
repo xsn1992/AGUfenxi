@@ -104,6 +104,7 @@ export function SchedulerDingTalkView({
   const sectorsPngUrl = `/api/charts/sectors/${tradeDate}.png?v=${chartVersion}`;
   const conceptsPngUrl = `/api/charts/concepts/${tradeDate}.png?v=${chartVersion}`;
   const positionsPngUrl = `/api/charts/positions/${tradeDate}.png?v=${chartVersion}`;
+  const deepPngUrl = `/api/charts/deep/${tradeDate}.png?v=${chartVersion}`;
   const douyinPosterPngUrl = `/api/charts/douyin/poster/${tradeDate}.png?v=${chartVersion}`;
 
   const handleSave = async (e: React.FormEvent) => {
@@ -220,7 +221,7 @@ export function SchedulerDingTalkView({
           <div>
             <h3 className="text-sm font-semibold text-slate-900">随推送附带的收评图片预览</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端实时渲染五张 2400px 超清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分、概念题材热度与炸板大面监控、顶底量化定位与阶梯仓位分布），个股名称后两位自动脱敏打码，经 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。所有图表均已标注：仅供参考，不提供任何建议。
+              服务端实时渲染六张 2400px 超清 PNG 图表（收盘总览、情绪拆解与近 8 日连板天梯、行业板块五维量化评分、概念题材热度与炸板大面监控、顶底量化定位与阶梯仓位分布、深度决策雷达），个股名称后两位自动脱敏打码，经 jsDelivr 多线路 CDN 加速供钉钉直接展开查看。所有图表均已标注：仅供参考，不提供任何建议。
             </p>
           </div>
           <button
@@ -321,35 +322,58 @@ export function SchedulerDingTalkView({
           </figure>
         </div>
 
-        <figure className="space-y-2 pt-2">
-          <div className="flex items-center justify-between text-xs">
-            <figcaption className="font-medium text-slate-800">图 5：顶底量化定位与阶梯仓位分布（上证通道锚点 + 5 档买卖仓位图 + 八大指数总览）</figcaption>
-            <a
-              href={`/api/charts/positions/${tradeDate}.png?refresh=1&v=${chartVersion}`}
-              download={`A股顶底定位与仓位分布-${tradeDate}.png`}
-              className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium"
-            >
-              <Download className="w-3.5 h-3.5" />
-              下载 PNG
-            </a>
-          </div>
-          <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
-            <img
-              src={positionsPngUrl}
-              alt={`${tradeDate} 顶底量化定位与阶梯仓位分布图`}
-              className="w-full h-auto block"
-            />
-          </div>
-        </figure>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 pt-2">
+          <figure className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <figcaption className="font-medium text-slate-800 truncate">图 5：顶底定位与阶梯仓位分布（通道 + 5档仓位 + 八大指数）</figcaption>
+              <a
+                href={`/api/charts/positions/${tradeDate}.png?refresh=1&v=${chartVersion}`}
+                download={`A股顶底定位与仓位分布-${tradeDate}.png`}
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载 PNG
+              </a>
+            </div>
+            <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
+              <img
+                src={positionsPngUrl}
+                alt={`${tradeDate} 顶底量化定位与阶梯仓位分布图`}
+                className="w-full h-auto block"
+              />
+            </div>
+          </figure>
+
+          <figure className="space-y-2">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <figcaption className="font-medium text-slate-800 truncate">图 6：深度决策雷达（资金斜率 + 龙头背离/补涨 + 相似胜率）</figcaption>
+              <a
+                href={`/api/charts/deep/${tradeDate}.png?refresh=1&v=${chartVersion}`}
+                download={`A股深度决策雷达-${tradeDate}.png`}
+                className="inline-flex items-center gap-1 text-slate-600 hover:text-slate-900 font-medium whitespace-nowrap shrink-0"
+              >
+                <Download className="w-3.5 h-3.5" />
+                下载 PNG
+              </a>
+            </div>
+            <div className="border border-slate-200 rounded-md overflow-hidden bg-[#F5F6F8]">
+              <img
+                src={deepPngUrl}
+                alt={`${tradeDate} 深度决策雷达图`}
+                className="w-full h-auto block"
+              />
+            </div>
+          </figure>
+        </div>
 
         <div className="pt-2">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 rounded-md border border-slate-200 bg-slate-50">
             <div className="space-y-1">
               <div className="text-xs font-semibold text-slate-900">
-                附赠图 6（钉钉第 3 条直推）：5 合 1 高清抖音竖版长海报（合规去敏版）
+                附赠图 7（钉钉第 3 条直推）：6 合 1 高清抖音竖版长海报（合规去敏版）
               </div>
               <p className="text-[11px] text-slate-500">
-                将 5 大竖版模块无缝拼接为一张 1440px 宽超清长图，仅保留顶部统一版权与底部免责声明，适合手机端一滑到底及抖音图文发布。
+                将 6 大竖版模块无缝拼接为一张 1440px 宽超清长图，仅保留顶部统一版权与底部免责声明，适合手机端一滑到底及抖音图文发布。
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -363,7 +387,7 @@ export function SchedulerDingTalkView({
               </a>
               <a
                 href={`/api/charts/douyin/poster/${tradeDate}.png?download=1&v=${chartVersion}`}
-                download={`douyin-poster-5in1-${tradeDate}.png`}
+                download={`douyin-poster-6in1-${tradeDate}.png`}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-[#0F172A] rounded-md hover:bg-slate-800 transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
@@ -380,7 +404,7 @@ export function SchedulerDingTalkView({
           <div className="pb-3 border-b border-slate-100">
             <h3 className="text-sm font-semibold text-slate-900">定时复盘与钉钉 API 配置</h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              服务端将于每日设定时间自动拉取收盘行情、生成五张高清图与 500 字精炼文章并推送钉钉。
+              服务端将于每日设定时间自动拉取收盘行情、生成六张高清图与 500 字精炼文章并推送钉钉。
             </p>
           </div>
 
@@ -420,7 +444,7 @@ export function SchedulerDingTalkView({
             <div className="flex items-center justify-between gap-3">
               <div>
                 <label htmlFor="include-images" className="text-sm font-medium text-slate-900">
-                  推送时附带五张高清收评图
+                  推送时附带六张高清收评图
                 </label>
                 <div className="text-xs text-slate-500">以公网 HTTPS 图片链接嵌入钉钉 Markdown</div>
               </div>
@@ -510,7 +534,7 @@ export function SchedulerDingTalkView({
             <div>
               <h3 className="text-sm font-semibold text-slate-900">钉钉推送预览与手动触发</h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {includeImages ? '点击推送后将自动在正文顶部附带上方五张高清收评图片。' : '当前为纯文字 Markdown 推送模式。'}
+                {includeImages ? '点击推送后将自动在正文顶部附带上方六张高清收评图片。' : '当前为纯文字 Markdown 推送模式。'}
               </p>
             </div>
             <button
@@ -568,9 +592,9 @@ export function SchedulerDingTalkView({
               无需购买服务器，也不怕网页休眠。仓库内 <span className="font-mono text-slate-800">.github/workflows/daily-a-share-report.yml</span> 已改为工作日北京时间 18:11（<span className="font-mono">11 10 * * 1-5</span>，避开整点高峰排队，且内置 A 股交易日校验，周末与法定节假日自动跳过）：
             </p>
             <ol className="text-xs text-slate-600 space-y-1 list-decimal list-inside leading-relaxed">
-              <li>将最新代码推送到你的 GitHub 仓库（公开库免费），使错峰时间、交易日校验与 5 合 1 抖音长图生效。</li>
+              <li>将最新代码推送到你的 GitHub 仓库（公开库免费），使错峰时间、交易日校验与 6 合 1 抖音长图生效。</li>
               <li>在仓库 Settings → Secrets → Actions 中填入 <span className="font-mono">FUYAO_API_KEY</span> 和 <span className="font-mono">DINGTALK_WEBHOOK_URL</span>（推荐同时填入 <span className="font-mono">DINGTALK_APP_KEY</span>、<span className="font-mono">DINGTALK_APP_SECRET</span> 启用钉钉 <span className="font-mono">media_id</span> 秒传；可选 <span className="font-mono">GEMINI_API_KEY</span>）。</li>
-              <li>到点自动拉取行情并分 3 条发送至钉钉：5 张横版高清图（1/3、2/3）+ 5 合 1 高清抖音竖版长海报（3/3）。</li>
+              <li>到点自动拉取行情并分 3 条发送至钉钉：6 张横版高清图（1/3、2/3）+ 6 合 1 高清抖音竖版长海报（3/3）。</li>
             </ol>
             <p className="text-[11px] text-[#B45309] bg-[#FFFBEB] border border-[#FDE68A] rounded px-2.5 py-1.5 leading-relaxed">
               提示：若此前总在凌晨收到推送，是因为 GitHub Actions 整点定时任务常排队数小时；现已错峰至 18:11，如需分秒不差准点 18:00，建议采用右侧方案 B 的 cron-job.org 触发。

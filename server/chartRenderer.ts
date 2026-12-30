@@ -4,6 +4,7 @@ import { Resvg } from '@resvg/resvg-js';
 import type { MarketOverviewPayload } from '../src/types/market';
 import {
   buildConceptsCardSvg,
+  buildDeepRadarCardSvg,
   buildOverviewCardSvg,
   buildPositionsCardSvg,
   buildSectorsCardSvg,
@@ -15,7 +16,7 @@ import {
   type DouyinChartKind,
 } from '../src/lib/douyinCardSvg';
 
-export type ChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions';
+export type ChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions' | 'deep';
 
 const CHARTS_DIR = path.resolve(process.cwd(), '.data', 'charts');
 const FONTS_DIR = path.resolve(process.cwd(), '.data', 'fonts');
@@ -68,7 +69,8 @@ export function getChartFilePath(kind: ChartKind, tradeDate: string): string {
     kind !== 'sentiment' &&
     kind !== 'sectors' &&
     kind !== 'concepts' &&
-    kind !== 'positions'
+    kind !== 'positions' &&
+    kind !== 'deep'
   ) {
     throw new Error('无效的图表类型');
   }
@@ -101,7 +103,9 @@ export async function renderChartPng(
           ? buildSectorsCardSvg(payload)
           : kind === 'concepts'
             ? buildConceptsCardSvg(payload)
-            : buildPositionsCardSvg(payload);
+            : kind === 'positions'
+              ? buildPositionsCardSvg(payload)
+              : buildDeepRadarCardSvg(payload);
   const cjkFont = await ensureCjkFont();
   const fontFiles = [
     ...(cjkFont ? [cjkFont] : []),
@@ -132,13 +136,15 @@ export async function renderAllReportCharts(
   sectorsPath: string;
   conceptsPath: string;
   positionsPath: string;
+  deepPath: string;
 }> {
-  const [ov, se, sc, cp, ps] = await Promise.all([
+  const [ov, se, sc, cp, ps, dp] = await Promise.all([
     renderChartPng('overview', payload, forceRegenerate),
     renderChartPng('sentiment', payload, forceRegenerate),
     renderChartPng('sectors', payload, forceRegenerate),
     renderChartPng('concepts', payload, forceRegenerate),
     renderChartPng('positions', payload, forceRegenerate),
+    renderChartPng('deep', payload, forceRegenerate),
   ]);
   return {
     overviewPath: ov.filePath,
@@ -146,6 +152,7 @@ export async function renderAllReportCharts(
     sectorsPath: sc.filePath,
     conceptsPath: cp.filePath,
     positionsPath: ps.filePath,
+    deepPath: dp.filePath,
   };
 }
 
@@ -158,6 +165,7 @@ export async function renderBothReportCharts(
   sectorsPath: string;
   conceptsPath: string;
   positionsPath: string;
+  deepPath: string;
 }> {
   return renderAllReportCharts(payload, forceRegenerate);
 }
@@ -168,7 +176,8 @@ export function getDouyinChartFilePath(kind: DouyinChartKind, tradeDate: string)
     kind !== 'sentiment' &&
     kind !== 'sectors' &&
     kind !== 'concepts' &&
-    kind !== 'positions'
+    kind !== 'positions' &&
+    kind !== 'deep'
   ) {
     throw new Error('无效的图表类型');
   }
@@ -219,7 +228,7 @@ export async function renderAllDouyinCharts(
   payload: MarketOverviewPayload,
   forceRegenerate = true
 ): Promise<Array<{ kind: DouyinChartKind; filePath: string }>> {
-  const kinds: DouyinChartKind[] = ['overview', 'sentiment', 'sectors', 'concepts', 'positions'];
+  const kinds: DouyinChartKind[] = ['overview', 'sentiment', 'sectors', 'concepts', 'positions', 'deep'];
   const results = await Promise.all(
     kinds.map((k) => renderDouyinChartPng(k, payload, forceRegenerate))
   );

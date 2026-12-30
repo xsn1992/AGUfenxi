@@ -580,6 +580,95 @@ export interface ExecutiveDecisionSignal {
   }[];
 }
 
+export interface MoneyFlowSlopeItem {
+  thscode: string;
+  name: string;
+  score: number;
+  pctChange: number;
+  turnoverYi: number;
+  flow3dYi: number;
+  flow5dYi: number;
+  flowSlopePct: number; // OLS slope of 5-day cumulative CLV money flow normalized by avg daily turnover (%/day)
+  intensity3dPct: number; // 3-day flow / avg daily turnover * 100
+  consecutiveInflowDays: number;
+  consecutiveOutflowDays: number;
+  lhbNetWan: number;
+  signal: 'accelerating' | 'steady_inflow' | 'one_day_pulse' | 'steady_outflow' | 'neutral';
+  signalLabel: '加速建仓' | '连续流入' | '脉冲一日游' | '持续流出' | '震荡平衡';
+  hasHistory: boolean;
+}
+
+export interface MoneyFlowSlopeSummary {
+  historyCount: number;
+  items: MoneyFlowSlopeItem[];
+  topInflow: MoneyFlowSlopeItem[];
+  pulseRisks: MoneyFlowSlopeItem[];
+  outflowRisks: MoneyFlowSlopeItem[];
+  summary: string;
+}
+
+export interface LeaderDivergenceItem {
+  thscode: string;
+  name: string;
+  sectorScore: number;
+  sectorPctChange: number;
+  sector5dRelPct: number | null;
+  leaderCount: number;
+  firstBoardCount: number;
+  maxBoardHeight: number;
+  avgOpenTimes: number;
+  brokenCount: number;
+  limitDownCount: number;
+  leaderAvgPct: number | null;
+  leaderNames: string[];
+  status: 'resonance' | 'leader_divergence' | 'catch_up_opportunity' | 'broad_weak' | 'neutral';
+  statusLabel: '主升共振' | '龙头背离预警' | '低位补涨雷达' | '同步退潮' | '分化观察';
+  note: string;
+}
+
+export interface LeaderDivergenceSummary {
+  resonanceCount: number;
+  divergenceCount: number;
+  catchUpCount: number;
+  weakCount: number;
+  items: LeaderDivergenceItem[];
+  summary: string;
+}
+
+export interface HistoricalAnalogHorizon {
+  horizonDays: 1 | 3 | 5;
+  sampleCount: number;
+  winRatePct: number;
+  avgReturnPct: number;
+  medianReturnPct: number;
+  maxGainPct: number;
+  maxLossPct: number;
+}
+
+export interface HistoricalAnalogMatch {
+  date: string;
+  similarityPct: number;
+  r1Pct: number;
+  r5Pct: number;
+  volRatio: number;
+  next1dPct: number;
+  next3dPct: number;
+  next5dPct: number;
+}
+
+export interface HistoricalAnalogSummary {
+  indexCode: string;
+  indexName: string;
+  lookbackBars: number;
+  candidateCount: number;
+  matchCount: number;
+  bias: 'bull' | 'neutral' | 'bear';
+  biasLabel: '历史偏多占优' | '历史中性拉锯' | '历史偏弱防守';
+  horizons: HistoricalAnalogHorizon[];
+  matches: HistoricalAnalogMatch[];
+  summary: string;
+}
+
 export interface DecisionInsightsPayload {
   backtest: SignalBacktestSummary;
   consensus: CrossIndexConsensus;
@@ -595,6 +684,9 @@ export interface DecisionInsightsPayload {
   emotionCycle?: EmotionCycleMetrics;
   trendRisk?: TrendRiskSwitch;
   executiveDecision?: ExecutiveDecisionSignal;
+  moneyFlowSlopes?: MoneyFlowSlopeSummary;
+  leaderDivergence?: LeaderDivergenceSummary;
+  historicalAnalogs?: HistoricalAnalogSummary;
 }
 
 export interface MarketOverviewPayload {

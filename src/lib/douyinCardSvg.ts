@@ -8,7 +8,7 @@ const HEADER_COPYRIGHT = '版权所有，禁止转载，分析源于：深度思
 const HEADER_SOURCE = '数据来源：同花顺';
 const FOOTER_TEXT = 'A股收盘分析系统引擎，仅供参考，不提供任何建议';
 
-export type DouyinChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions';
+export type DouyinChartKind = 'overview' | 'sentiment' | 'sectors' | 'concepts' | 'positions' | 'deep';
 
 /**
  * Terms that Douyin OCR / financial-compliance review commonly flags or throttles.
@@ -1002,6 +1002,248 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
 </svg>`;
 }
 
+function safeFlowSignal(signal: string): string {
+  switch (signal) {
+    case 'accelerating':
+      return '持续转强';
+    case 'steady_inflow':
+      return '连续偏暖';
+    case 'one_day_pulse':
+      return '单日脉冲';
+    case 'steady_outflow':
+      return '持续走弱';
+    default:
+      return '震荡拉锯';
+  }
+}
+
+function safeDivStatus(status: string): string {
+  switch (status) {
+    case 'leader_divergence':
+      return '前排分歧';
+    case 'resonance':
+      return '同步走强';
+    case 'catch_up_opportunity':
+      return '低位扩散';
+    case 'broad_weak':
+      return '同步承压';
+    default:
+      return '分化观察';
+  }
+}
+
+function safeAnalogBias(bias: string): string {
+  if (bias === 'bull') return '统计偏强';
+  if (bias === 'bear') return '统计偏弱';
+  return '统计中性';
+}
+
+export function buildDouyinDeepRadarSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, decisionInsights } = payload;
+  const flows = decisionInsights?.moneyFlowSlopes;
+  const div = decisionInsights?.leaderDivergence;
+  const analog = decisionInsights?.historicalAnalogs;
+
+  const chrome = buildChrome({
+    title: `深度数据雷达 · ${shortDateCn(tradeDate)}`,
+    rightTop: safeAnalogBias(analog?.bias || 'neutral'),
+    rightBottom: `覆盖${flows?.historyCount ?? 0}行业 · 相似${analog?.matchCount ?? 0}日`,
+    pageTag: '06 / 06 · DEEP RADAR',
+  });
+
+  // Panel 1: Multi-day directional flow slopes (y=156..518)
+  const flowDisplay = [
+    ...(flows?.topInflow.slice(0, 4) || []),
+    ...(flows?.pulseRisks.slice(0, 2) || []),
+    ...(flows?.outflowRisks.slice(0, 2) || []),
+    ...[...(flows?.items || [])].sort((a, b) => Math.abs(b.flowSlopePct) - Math.abs(a.flowSlopePct)),
+  ];
+  const seenFlow = new Set<string>();
+  const flowRowsData = flowDisplay
+    .filter((f) => {
+      if (seenFlow.has(f.thscode)) return false;
+      seenFlow.add(f.thscode);
+      return true;
+    })
+    .slice(0, 7);
+  const maxSlope = Math.max(8, ...flowRowsData.map((r) => Math.abs(r.flowSlopePct)));
+
+  const flowRowsSvg =
+    flowRowsData.length > 0
+      ? flowRowsData
+          .map((item, idx) => {
+            const ry = 232 + idx * 40;
+            const center = 560;
+            const halfMax = 185;
+            const bw = Math.max(5, Math.min(halfMax, (Math.abs(item.flowSlopePct) / maxSlope) * halfMax));
+            const isPos = item.flowSlopePct >= 0;
+            const bx = isPos ? center : center - bw;
+            const color =
+              item.signal === 'accelerating'
+                ? '#C81E1E'
+                : item.signal === 'steady_inflow'
+                  ? '#EA580C'
+                  : item.signal === 'one_day_pulse'
+                    ? '#D97706'
+                    : item.signal === 'steady_outflow'
+                      ? '#0E7C5A'
+                      : '#64748B';
+            const badgeBg =
+              item.signal === 'accelerating' || item.signal === 'steady_inflow'
+                ? '#FEF2F2'
+                : item.signal === 'one_day_pulse'
+                  ? '#FFFBEB'
+                  : item.signal === 'steady_outflow'
+                    ? '#F0FDF4'
+                    : '#F1F5F9';
+            return `
+              <line x1="72" y1="${ry + 26}" x2="1008" y2="${ry + 26}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="72" y="${ry + 14}" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#0F172A">${escapeXml(trunc(item.name, 6))}</text>
+              <text x="260" y="${ry + 14}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="${item.pctChange >= 0 ? '#C81E1E' : '#0E7C5A'}">${item.pctChange >= 0 ? '+' : ''}${item.pctChange.toFixed(1)}%</text>
+              <text x="345" y="${ry + 14}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#475569">${item.consecutiveInflowDays > 0 ? `连暖${item.consecutiveInflowDays}日` : item.consecutiveOutflowDays > 0 ? `连弱${item.consecutiveOutflowDays}日` : '拉锯'}</text>
+              <rect x="${center - halfMax}" y="${ry + 1}" width="${halfMax * 2}" height="18" rx="4" fill="#F8FAFC"/>
+              <line x1="${center}" y1="${ry - 2}" x2="${center}" y2="${ry + 22}" stroke="#CBD5E1" stroke-width="1.2"/>
+              <rect x="${bx.toFixed(1)}" y="${ry + 2}" width="${bw.toFixed(1)}" height="16" rx="3" fill="${color}"/>
+              <text x="840" y="${ry + 14}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" font-weight="700" fill="${color}">${item.flowSlopePct >= 0 ? '+' : ''}${item.flowSlopePct.toFixed(1)}%</text>
+              <rect x="862" y="${ry - 2}" width="146" height="24" rx="5" fill="${badgeBg}"/>
+              <text x="935" y="${ry + 14.5}" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="${color}">${escapeXml(safeFlowSignal(item.signal))}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="540" y="370" text-anchor="middle" font-family="${FONT_SANS}" font-size="17" fill="#94A3B8">待接入行业历史日线后自动统计近5日资金流斜率</text>`;
+
+  // Panel 2: Sector vs front-row divergence & low-level catch-up radar (y=536..922) — zero stock names
+  const divRowsData = (div?.items || []).slice(0, 6);
+  const divRowsSvg =
+    divRowsData.length > 0
+      ? divRowsData
+          .map((item, idx) => {
+            const ry = 636 + idx * 45;
+            const color =
+              item.status === 'leader_divergence'
+                ? '#D97706'
+                : item.status === 'resonance'
+                  ? '#C81E1E'
+                  : item.status === 'catch_up_opportunity'
+                    ? '#2563EB'
+                    : item.status === 'broad_weak'
+                      ? '#0E7C5A'
+                      : '#64748B';
+            const bg =
+              item.status === 'leader_divergence'
+                ? '#FFFBEB'
+                : item.status === 'resonance'
+                  ? '#FEF2F2'
+                  : item.status === 'catch_up_opportunity'
+                    ? '#EFF6FF'
+                    : item.status === 'broad_weak'
+                      ? '#F0FDF4'
+                      : '#F1F5F9';
+            const detailText = `高标${item.maxBoardHeight}板 · 首板${item.firstBoardCount}家 · 炸板${item.brokenCount}/跌停${item.limitDownCount}`;
+            return `
+              <line x1="72" y1="${ry + 31}" x2="1008" y2="${ry + 31}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="72" y="${ry + 16}" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#0F172A">${escapeXml(trunc(item.name, 6))}</text>
+              <text x="260" y="${ry + 16}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="${item.sectorPctChange >= 0 ? '#C81E1E' : '#0E7C5A'}">${item.sectorPctChange >= 0 ? '+' : ''}${item.sectorPctChange.toFixed(1)}%</text>
+              <rect x="292" y="${ry - 2}" width="136" height="26" rx="5" fill="${bg}"/>
+              <text x="360" y="${ry + 15.5}" text-anchor="middle" font-family="${FONT_SANS}" font-size="13.5" font-weight="600" fill="${color}">${escapeXml(safeDivStatus(item.status))}</text>
+              <text x="456" y="${ry + 16}" font-family="${FONT_MONO}" font-size="13.5" fill="#475569">${escapeXml(detailText)}</text>
+              <text x="1008" y="${ry + 16}" text-anchor="end" font-family="${FONT_SANS}" font-size="13" fill="#64748B">均开板 ${item.avgOpenTimes} 次</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="540" y="740" text-anchor="middle" font-family="${FONT_SANS}" font-size="17" fill="#94A3B8">当前无显著行业前排分化样本</text>`;
+
+  // Panel 3: Historical Analog Win-Rate Projection (y=940..1360)
+  const horizons = analog?.horizons || [];
+  const horizonCards = horizons
+    .map((h, i) => {
+      const cx = 72 + i * 318;
+      const fill = h.winRatePct >= 60 ? '#C81E1E' : h.winRatePct <= 40 ? '#0E7C5A' : '#D97706';
+      const barW = Math.round((clamp(h.winRatePct, 0, 100) / 100) * 260);
+      return `
+        <rect x="${cx}" y="1028" width="298" height="148" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+        <text x="${cx + 18}" y="1058" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">T+${h.horizonDays} 历史收涨占比</text>
+        <text x="${cx + 280}" y="1062" text-anchor="end" font-family="${FONT_MONO}" font-size="30" font-weight="700" fill="${fill}">${h.winRatePct.toFixed(0)}%</text>
+        <rect x="${cx + 18}" y="1078" width="260" height="10" rx="5" fill="#E2E8F0"/>
+        <rect x="${cx + 18}" y="1078" width="${barW}" height="10" rx="5" fill="${fill}"/>
+        <text x="${cx + 18}" y="1116" font-family="${FONT_SANS}" font-size="13" fill="#64748B">均变动</text>
+        <text x="${cx + 132}" y="1116" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" font-weight="600" fill="${h.avgReturnPct >= 0 ? '#C81E1E' : '#0E7C5A'}">${h.avgReturnPct >= 0 ? '+' : ''}${h.avgReturnPct.toFixed(2)}%</text>
+        <text x="${cx + 156}" y="1116" font-family="${FONT_SANS}" font-size="13" fill="#64748B">中位数</text>
+        <text x="${cx + 280}" y="1116" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="${h.medianReturnPct >= 0 ? '#C81E1E' : '#0E7C5A'}">${h.medianReturnPct >= 0 ? '+' : ''}${h.medianReturnPct.toFixed(2)}%</text>
+        <text x="${cx + 18}" y="1148" font-family="${FONT_SANS}" font-size="12.5" fill="#64748B">区间极值</text>
+        <text x="${cx + 280}" y="1148" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" fill="#475569">${h.maxLossPct.toFixed(2)}% ~ +${h.maxGainPct.toFixed(2)}%</text>
+      `;
+    })
+    .join('\n');
+
+  const topMatches = (analog?.matches || []).slice(0, 4);
+  const matchStrip =
+    topMatches.length > 0
+      ? topMatches
+          .map((m, i) => {
+            const ry = 1232 + i * 29;
+            return `
+              <text x="84" y="${ry}" font-family="${FONT_MONO}" font-size="13.5" fill="#0F172A">${escapeXml(m.date)}</text>
+              <text x="275" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" font-weight="700" fill="#2563EB">相似度 ${m.similarityPct.toFixed(1)}%</text>
+              <text x="470" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" fill="#475569">当日 ${m.r1Pct >= 0 ? '+' : ''}${m.r1Pct.toFixed(2)}%</text>
+              <text x="665" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="${m.next1dPct >= 0 ? '#C81E1E' : '#0E7C5A'}">T+1 ${m.next1dPct >= 0 ? '+' : ''}${m.next1dPct.toFixed(2)}%</text>
+              <text x="835" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" fill="${m.next3dPct >= 0 ? '#C81E1E' : '#0E7C5A'}">T+3 ${m.next3dPct >= 0 ? '+' : ''}${m.next3dPct.toFixed(2)}%</text>
+              <text x="996" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13" font-weight="600" fill="${m.next5dPct >= 0 ? '#C81E1E' : '#0E7C5A'}">T+5 ${m.next5dPct >= 0 ? '+' : ''}${m.next5dPct.toFixed(2)}%</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="540" y="1280" text-anchor="middle" font-family="${FONT_SANS}" font-size="15" fill="#94A3B8">历史样本积累中，暂未匹配相似日期</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440">
+  <rect width="1080" height="1440" fill="#F5F6F8"/>
+  ${chrome.top}
+
+  <!-- Panel 1: Multi-day Money Flow Slope -->
+  <rect x="44" y="156" width="992" height="362" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="190" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">行业近 3/5 日量价资金流斜率</text>
+  <text x="1008" y="190" text-anchor="end" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">区分连续偏暖 vs 单日放量脉冲（仅统计聚合数据）</text>
+  <line x1="72" y1="205" x2="1008" y2="205" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="72" y="222" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">行业方向</text>
+  <text x="260" y="222" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">当日</text>
+  <text x="345" y="222" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">持续性</text>
+  <text x="560" y="222" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">5日累积斜率 (左弱 / 右强)</text>
+  <text x="840" y="222" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">%/日</text>
+  <text x="935" y="222" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">形态状态</text>
+  ${flowRowsSvg}
+
+  <!-- Panel 2: Leader Divergence & Catch-up Radar (Sector-level aggregated, zero stock names) -->
+  <rect x="44" y="536" width="992" height="386" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="570" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">领涨方向前排分歧与低位扩散雷达</text>
+  <text x="1008" y="570" text-anchor="end" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">同步走强 ${div?.resonanceCount ?? 0} · 低位扩散 ${div?.catchUpCount ?? 0} · 前排分歧 ${div?.divergenceCount ?? 0}</text>
+  <line x1="72" y1="586" x2="1008" y2="586" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="72" y="610" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">行业方向</text>
+  <text x="260" y="610" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">当日涨跌</text>
+  <text x="360" y="610" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">结构信号</text>
+  <text x="456" y="610" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">梯队与分歧统计（不列具体名称）</text>
+  <text x="1008" y="610" text-anchor="end" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#64748B">开板均值</text>
+  ${divRowsSvg}
+
+  <!-- Panel 3: Historical Analog Win-Rate Projection -->
+  <rect x="44" y="940" width="992" height="420" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="974" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">历史相似盘面匹配统计（近 ${analog?.lookbackBars ?? 0} 日）</text>
+  <text x="1008" y="974" text-anchor="end" font-family="${FONT_SANS}" font-size="14" font-weight="700" fill="${analog?.bias === 'bull' ? '#C81E1E' : analog?.bias === 'bear' ? '#0E7C5A' : '#B45309'}">${escapeXml(safeAnalogBias(analog?.bias || 'neutral'))} · 匹配 Top ${analog?.matchCount ?? 0}</text>
+  <text x="72" y="1004" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">${escapeXml((() => {
+    if (!analog || analog.matchCount === 0) return '按六维历史量价特征做相似状态客观统计，不构成未来承诺。';
+    const h1 = analog.horizons.find((h) => h.horizonDays === 1);
+    const h5 = analog.horizons.find((h) => h.horizonDays === 5);
+    return `有效候选 ${analog.candidateCount} 日，匹配最相似 ${analog.matchCount} 日 · T+1收涨占比 ${h1 ? `${h1.winRatePct.toFixed(0)}%` : '—'} · T+5收涨占比 ${h5 ? `${h5.winRatePct.toFixed(0)}%` : '—'} · 结论：${safeAnalogBias(analog.bias)}`;
+  })())}</text>
+  ${horizonCards}
+
+  <rect x="72" y="1194" width="936" height="148" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="84" y="1214" font-family="${FONT_SANS}" font-size="12.5" font-weight="700" fill="#475569">最相似历史交易日样本（客观历史回溯 · 非预测保证）</text>
+  ${matchStrip}
+
+  ${chrome.bottom}
+</svg>`;
+}
+
 export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOverviewPayload): string {
   switch (kind) {
     case 'overview':
@@ -1014,6 +1256,8 @@ export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOvervie
       return buildDouyinConceptsSvg(payload);
     case 'positions':
       return buildDouyinPositionsSvg(payload);
+    case 'deep':
+      return buildDouyinDeepRadarSvg(payload);
   }
 }
 
@@ -1029,7 +1273,7 @@ function extractDouyinSectionBody(svg: string): string {
 }
 
 /**
- * Stitches all 5 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
+ * Stitches all 6 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
  * with one unified top brand header, clean section dividers, and one bottom disclaimer footer.
  */
 export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string {
@@ -1040,6 +1284,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
     { tag: '03', title: '行业板块五维活跃度评分', svg: buildDouyinSectorsSvg(payload) },
     { tag: '04', title: '概念题材热度与炸板分歧统计', svg: buildDouyinConceptsSvg(payload) },
     { tag: '05', title: '八大指数位置区与量价观察', svg: buildDouyinPositionsSvg(payload) },
+    { tag: '06', title: '资金斜率 · 前排分歧 · 历史相似统计', svg: buildDouyinDeepRadarSvg(payload) },
   ];
 
   const headerH = 154;
@@ -1074,7 +1319,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
     <rect x="44" y="14" width="44" height="28" rx="6" fill="#0F172A"/>
     <text x="66" y="34" text-anchor="middle" font-family="${FONT_MONO}" font-size="15" font-weight="700" fill="#FDE68A">${sec.tag}</text>
     <text x="102" y="35" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">${escapeXml(sec.title)}</text>
-    <line x1="460" y1="28" x2="1036" y2="28" stroke="#CBD5E1" stroke-width="1.2"/>
+    <line x1="510" y1="28" x2="1036" y2="28" stroke="#CBD5E1" stroke-width="1.2"/>
   </g>
   <!-- Section ${sec.tag} Body -->
   <g transform="translate(0, ${contentY - bodyOffsetY})">
@@ -1097,7 +1342,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <text x="44" y="118" font-family="${FONT_SANS}" font-size="15.5" fill="#94A3B8">${escapeXml(HEADER_SOURCE)}</text>
   <text x="1036" y="58" text-anchor="end" font-family="${FONT_MONO}" font-size="34" font-weight="700" fill="#FFFFFF">${marketSentiment.score} 分</text>
   <text x="1036" y="92" text-anchor="end" font-family="${FONT_SANS}" font-size="16" fill="#CBD5E1">${escapeXml(rightMeta)}</text>
-  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${escapeXml(tradeDate)} · 5合1高清竖版长图</text>
+  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${escapeXml(tradeDate)} · 6合1高清竖版长图</text>
 
   ${renderedSections}
 
@@ -1105,7 +1350,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <g transform="translate(0, ${footerY})">
     <line x1="44" y1="18" x2="1036" y2="18" stroke="#CBD5E1" stroke-width="1.2"/>
     <text x="44" y="54" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#475569">${escapeXml(FOOTER_TEXT)}</text>
-    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 5 IN 1</text>
+    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 6 IN 1</text>
   </g>
 </svg>`;
 }

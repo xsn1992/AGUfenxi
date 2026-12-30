@@ -1052,3 +1052,227 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <text x="1156" y="856" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 05 / TOP-BOTTOM &amp; POSITION</text>
 </svg>`;
 }
+
+/**
+ * Card 6: 深度决策雷达图 (1200 x 860)
+ * Multi-day money-flow slopes + leader vs sector divergence/catch-up radar + historical analog win-rate projection
+ */
+export function buildDeepRadarCardSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, decisionInsights } = payload;
+  const flows = decisionInsights?.moneyFlowSlopes;
+  const div = decisionInsights?.leaderDivergence;
+  const analog = decisionInsights?.historicalAnalogs;
+
+  const flowDisplay = [
+    ...(flows?.topInflow.slice(0, 4) || []),
+    ...(flows?.pulseRisks.slice(0, 2) || []),
+    ...(flows?.outflowRisks.slice(0, 3) || []),
+    ...[...(flows?.items || [])].sort((a, b) => Math.abs(b.flowSlopePct) - Math.abs(a.flowSlopePct)),
+  ];
+  const seenFlow = new Set<string>();
+  const flowRows = flowDisplay
+    .filter((f) => {
+      if (seenFlow.has(f.thscode)) return false;
+      seenFlow.add(f.thscode);
+      return true;
+    })
+    .slice(0, 8);
+  const maxAbsSlope = Math.max(8, ...flowRows.map((r) => Math.abs(r.flowSlopePct)));
+
+  const flowSvgRows =
+    flowRows.length > 0
+      ? flowRows
+          .map((item, idx) => {
+            const ry = 188 + idx * 34;
+            const barCenter = 314;
+            const maxHalf = 94;
+            const barW = Math.max(4, Math.min(maxHalf, (Math.abs(item.flowSlopePct) / maxAbsSlope) * maxHalf));
+            const isPos = item.flowSlopePct >= 0;
+            const bx = isPos ? barCenter : barCenter - barW;
+            const fill =
+              item.signal === 'accelerating'
+                ? '#C81E1E'
+                : item.signal === 'steady_inflow'
+                  ? '#EA580C'
+                  : item.signal === 'one_day_pulse'
+                    ? '#D97706'
+                    : item.signal === 'steady_outflow'
+                      ? '#0E7C5A'
+                      : '#64748B';
+            const badgeBg =
+              item.signal === 'accelerating' || item.signal === 'steady_inflow'
+                ? '#FEF2F2'
+                : item.signal === 'one_day_pulse'
+                  ? '#FFFBEB'
+                  : item.signal === 'steady_outflow'
+                    ? '#F0FDF4'
+                    : '#F1F5F9';
+            const shortName = item.name.length > 5 ? `${item.name.slice(0, 5)}…` : item.name;
+            return `
+              <line x1="68" y1="${ry + 22}" x2="594" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="68" y="${ry + 11}" font-family="${FONT_SANS}" font-size="12" font-weight="600" fill="#0F172A">${escapeXml(shortName)}</text>
+              <text x="186" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${pctColor(item.pctChange)}">${item.pctChange >= 0 ? '+' : ''}${item.pctChange.toFixed(1)}%</text>
+              <rect x="218" y="${ry - 1}" width="192" height="14" rx="3" fill="#F8FAFC"/>
+              <line x1="${barCenter}" y1="${ry - 3}" x2="${barCenter}" y2="${ry + 15}" stroke="#CBD5E1" stroke-width="1"/>
+              <rect x="${bx.toFixed(1)}" y="${ry}" width="${barW.toFixed(1)}" height="12" rx="2" fill="${fill}"/>
+              <text x="424" y="${ry + 11}" font-family="${FONT_MONO}" font-size="11" font-weight="600" fill="${fill}">${item.flowSlopePct >= 0 ? '+' : ''}${item.flowSlopePct.toFixed(1)}%</text>
+              <rect x="492" y="${ry - 3}" width="92" height="19" rx="4" fill="${badgeBg}"/>
+              <text x="538" y="${ry + 10.5}" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="${fill}">${escapeXml(item.signalLabel)}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="331" y="310" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">待接入行业历史日线后自动呈现 3/5 日资金斜率</text>`;
+
+  const divRows = (div?.items || []).slice(0, 8);
+  const divSvgRows =
+    divRows.length > 0
+      ? divRows
+          .map((item, idx) => {
+            const ry = 188 + idx * 34;
+            const statusColor =
+              item.status === 'leader_divergence'
+                ? '#D97706'
+                : item.status === 'resonance'
+                  ? '#C81E1E'
+                  : item.status === 'catch_up_opportunity'
+                    ? '#2563EB'
+                    : item.status === 'broad_weak'
+                      ? '#0E7C5A'
+                      : '#64748B';
+            const statusBg =
+              item.status === 'leader_divergence'
+                ? '#FFFBEB'
+                : item.status === 'resonance'
+                  ? '#FEF2F2'
+                  : item.status === 'catch_up_opportunity'
+                    ? '#EFF6FF'
+                    : item.status === 'broad_weak'
+                      ? '#F0FDF4'
+                      : '#F1F5F9';
+            const shortName = item.name.length > 5 ? `${item.name.slice(0, 5)}…` : item.name;
+            const leadersMasked =
+              item.leaderNames.length > 0 ? item.leaderNames.map(maskStockName).join('/') : '—';
+            const statText = `高标${item.maxBoardHeight}板 · 炸${item.brokenCount}/跌${item.limitDownCount}`;
+            return `
+              <line x1="654" y1="${ry + 22}" x2="1132" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="654" y="${ry + 11}" font-family="${FONT_SANS}" font-size="12" font-weight="600" fill="#0F172A">${escapeXml(shortName)}</text>
+              <text x="762" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${pctColor(item.sectorPctChange)}">${item.sectorPctChange >= 0 ? '+' : ''}${item.sectorPctChange.toFixed(1)}%</text>
+              <rect x="772" y="${ry - 3}" width="88" height="19" rx="4" fill="${statusBg}"/>
+              <text x="816" y="${ry + 10.5}" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="${statusColor}">${escapeXml(item.statusLabel)}</text>
+              <text x="872" y="${ry + 11}" font-family="${FONT_MONO}" font-size="10.5" fill="#475569">${escapeXml(statText)}</text>
+              <text x="1132" y="${ry + 11}" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">${escapeXml(leadersMasked)}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="893" y="310" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">暂无前排背离或补涨样本</text>`;
+
+  const analogHorizons = analog?.horizons || [];
+  const biasColor =
+    analog?.bias === 'bull' ? '#C81E1E' : analog?.bias === 'bear' ? '#0E7C5A' : '#B45309';
+
+  const horizonCards = analogHorizons
+    .map((h, i) => {
+      const cx = 68 + i * 168;
+      const barW = Math.round((Math.max(0, Math.min(100, h.winRatePct)) / 100) * 124);
+      const barFill = h.winRatePct >= 60 ? '#C81E1E' : h.winRatePct <= 40 ? '#0E7C5A' : '#D97706';
+      return `
+        <rect x="${cx}" y="582" width="154" height="198" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+        <text x="${cx + 14}" y="608" font-family="${FONT_SANS}" font-size="12" font-weight="700" fill="#0F172A">T+${h.horizonDays} 历史胜率</text>
+        <text x="${cx + 14}" y="648" font-family="${FONT_MONO}" font-size="30" font-weight="700" fill="${barFill}">${h.winRatePct.toFixed(0)}%</text>
+        <rect x="${cx + 14}" y="662" width="124" height="8" rx="4" fill="#E2E8F0"/>
+        <rect x="${cx + 14}" y="662" width="${barW}" height="8" rx="4" fill="${barFill}"/>
+        <text x="${cx + 14}" y="694" font-family="${FONT_SANS}" font-size="11" fill="#64748B">均收益</text>
+        <text x="${cx + 138}" y="694" text-anchor="end" font-family="${FONT_MONO}" font-size="12" font-weight="600" fill="${pctColor(h.avgReturnPct)}">${h.avgReturnPct >= 0 ? '+' : ''}${h.avgReturnPct.toFixed(2)}%</text>
+        <text x="${cx + 14}" y="716" font-family="${FONT_SANS}" font-size="11" fill="#64748B">中位收益</text>
+        <text x="${cx + 138}" y="716" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="${pctColor(h.medianReturnPct)}">${h.medianReturnPct >= 0 ? '+' : ''}${h.medianReturnPct.toFixed(2)}%</text>
+        <text x="${cx + 14}" y="738" font-family="${FONT_SANS}" font-size="11" fill="#64748B">最好涨幅</text>
+        <text x="${cx + 138}" y="738" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="#C81E1E">+${h.maxGainPct.toFixed(2)}%</text>
+        <text x="${cx + 14}" y="760" font-family="${FONT_SANS}" font-size="11" fill="#64748B">最差回撤</text>
+        <text x="${cx + 138}" y="760" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" fill="#0E7C5A">${h.maxLossPct.toFixed(2)}%</text>
+      `;
+    })
+    .join('\n');
+
+  const matchRows = (analog?.matches || []).slice(0, 5);
+  const matchSvgRows =
+    matchRows.length > 0
+      ? matchRows
+          .map((m, idx) => {
+            const ry = 630 + idx * 30;
+            return `
+              <line x1="590" y1="${ry + 16}" x2="1132" y2="${ry + 16}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="592" y="${ry + 7}" font-family="${FONT_MONO}" font-size="11.5" fill="#0F172A">${escapeXml(m.date)}</text>
+              <text x="724" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="#2563EB">${m.similarityPct.toFixed(1)}%</text>
+              <text x="802" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${pctColor(m.r1Pct)}">${m.r1Pct >= 0 ? '+' : ''}${m.r1Pct.toFixed(2)}%</text>
+              <text x="880" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${pctColor(m.r5Pct)}">${m.r5Pct >= 0 ? '+' : ''}${m.r5Pct.toFixed(2)}%</text>
+              <text x="960" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" font-weight="600" fill="${pctColor(m.next1dPct)}">${m.next1dPct >= 0 ? '+' : ''}${m.next1dPct.toFixed(2)}%</text>
+              <text x="1044" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="${pctColor(m.next3dPct)}">${m.next3dPct >= 0 ? '+' : ''}${m.next3dPct.toFixed(2)}%</text>
+              <text x="1130" y="${ry + 7}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" font-weight="600" fill="${pctColor(m.next5dPct)}">${m.next5dPct >= 0 ? '+' : ''}${m.next5dPct.toFixed(2)}%</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="860" y="695" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">历史样本不足，暂未匹配到相似日期</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="860" viewBox="0 0 1200 860">
+  <rect width="1200" height="860" fill="#F5F6F8"/>
+
+  <!-- Top Header Band -->
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">深度决策雷达 · 资金斜率 · 背离补涨 · 相似胜率</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_SANS}" font-size="17" font-weight="700" fill="${analog?.bias === 'bull' ? '#FCA5A5' : analog?.bias === 'bear' ? '#6EE7B7' : '#FDE68A'}">${escapeXml(analog?.biasLabel || '历史中性拉锯')}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">资金覆盖 ${flows?.historyCount ?? 0} 行业 · 相似样本 ${analog?.matchCount ?? 0}/${analog?.lookbackBars ?? 0} 日 · ${escapeXml(tradeDate)}</text>
+
+  <!-- Upper Left: Multi-Day Money Flow Slopes -->
+  <rect x="44" y="108" width="574" height="378" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="138" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">行业资金流 3/5 日净流入斜率</text>
+  <text x="594" y="138" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="#64748B">区分连续建仓 vs 脉冲一日游</text>
+  <text x="68" y="164" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">行业</text>
+  <text x="186" y="164" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">当日</text>
+  <text x="314" y="164" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">近5日累积流向斜率 (左流出 / 右流入)</text>
+  <text x="424" y="164" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">%/日</text>
+  <text x="538" y="164" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">状态判定</text>
+  <line x1="68" y1="173" x2="594" y2="173" stroke="#E2E8F0" stroke-width="1"/>
+  ${flowSvgRows}
+
+  <!-- Upper Right: Leader Divergence & Catch-up Radar -->
+  <rect x="632" y="108" width="524" height="378" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="654" y="138" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">领涨板块与龙头股背离 / 补涨雷达</text>
+  <text x="1132" y="138" text-anchor="end" font-family="${FONT_SANS}" font-size="11" fill="#64748B">共振${div?.resonanceCount ?? 0} · 补涨${div?.catchUpCount ?? 0} · 背离${div?.divergenceCount ?? 0}</text>
+  <text x="654" y="164" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">行业</text>
+  <text x="762" y="164" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">涨跌</text>
+  <text x="816" y="164" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">信号</text>
+  <text x="872" y="164" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">梯队/炸跌停</text>
+  <text x="1132" y="164" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">前排(脱敏)</text>
+  <line x1="654" y1="173" x2="1132" y2="173" stroke="#E2E8F0" stroke-width="1"/>
+  ${divSvgRows}
+
+  <!-- Bottom Card: Historical Analog KNN Matching -->
+  <rect x="44" y="502" width="1112" height="314" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="534" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">历史相似盘面匹配与次日胜率推演（${escapeXml(analog?.indexName || '上证指数')} · 六维量价特征）</text>
+  <text x="1132" y="534" text-anchor="end" font-family="${FONT_SANS}" font-size="12" font-weight="700" fill="${biasColor}">${escapeXml(analog?.biasLabel || '历史中性拉锯')} · 回溯 ${analog?.lookbackBars ?? 0} 日 · 匹配 Top ${analog?.matchCount ?? 0}</text>
+  <text x="68" y="558" font-family="${FONT_SANS}" font-size="11.5" fill="#64748B">${escapeXml(analog?.summary || '历史样本不足，暂未输出相似盘面胜率统计。')}</text>
+  <line x1="68" y1="569" x2="1132" y2="569" stroke="#F1F5F9" stroke-width="1"/>
+
+  ${horizonCards}
+
+  <!-- Right table: Top 5 similar dates -->
+  <text x="592" y="596" font-family="${FONT_SANS}" font-size="12.5" font-weight="700" fill="#0F172A">最相似历史交易日 TOP 5（无未来函数）</text>
+  <text x="592" y="616" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">日期</text>
+  <text x="724" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">相似度</text>
+  <text x="802" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">当日</text>
+  <text x="880" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">前5日</text>
+  <text x="960" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">后T+1</text>
+  <text x="1044" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">后T+3</text>
+  <text x="1130" y="616" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">后T+5</text>
+  <line x1="590" y1="622" x2="1132" y2="622" stroke="#E2E8F0" stroke-width="1"/>
+  ${matchSvgRows}
+
+  <!-- Footer -->
+  <text x="44" y="838" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
+  <text x="1156" y="838" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 06 / DEEP DECISION RADAR</text>
+</svg>`;
+}
+

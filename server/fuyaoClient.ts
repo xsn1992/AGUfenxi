@@ -33,6 +33,11 @@ import {
   computeSmartMoneyConsensus,
   computeTrendRiskSwitch,
 } from '../src/lib/advancedDecisionEngine';
+import {
+  computeHistoricalAnalogMatch,
+  computeLeaderDivergenceRadar,
+  computeMoneyFlowSlopes,
+} from '../src/lib/deepDecisionEngine';
 import { attachHistoryInsights, getLatestPriorSnapshot } from './historyStore';
 import { buildSeedMarketInput } from './seedSnapshot';
 
@@ -171,6 +176,25 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
     bundle.limitStats.limitDownCount
   );
   decisionInsights.trendRisk = computeTrendRiskSwitch(bundle.indices, topBottom);
+  decisionInsights.moneyFlowSlopes = computeMoneyFlowSlopes({
+    sectors,
+    sectorHistoryMap: bundle.sectorHistoryMap,
+  });
+  decisionInsights.leaderDivergence = computeLeaderDivergenceRadar({
+    sectors,
+    limitUpPool: bundle.limitUpPool,
+    limitBreakPool: bundle.limitBreakPool,
+    limitDownPool: bundle.limitDownPool,
+    dragonTigerList: bundle.dragonTigerList,
+    stockIndustryMap: bundle.stockIndustryMap,
+    sectorRotation: decisionInsights.sectorRotation,
+  });
+  decisionInsights.historicalAnalogs = computeHistoricalAnalogMatch({
+    indexCode: sh?.thscode || '000001.SH',
+    indexName: sh?.name || '上证指数',
+    bars: sh?.history || [],
+    topK: 10,
+  });
   decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
     marketSentiment,
     limitStats: bundle.limitStats,
@@ -219,7 +243,7 @@ const CACHE_TTL_MS = 5 * 60 * 1000;
 export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBundle> {
   const codes = CORE_INDICES.map((i) => i.thscode).join(',');
   const endMs = Date.now();
-  const startMs = endMs - 200 * 86400 * 1000;
+  const startMs = endMs - 420 * 86400 * 1000;
 
   const [idxSnap, idxHist, catalog, stats, luPool, ldPool, lbPool, ladderRes, lhbRes, hotRes, abnRes] =
     await Promise.all([
@@ -300,7 +324,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
       volume: b.volume ?? 0,
       turnoverYi: round((b.turnover ?? 0) / 1e8, 1),
     }));
-    histMap.set(series.thscode, bars.slice(-120));
+    histMap.set(series.thscode, bars.slice(-260));
   }
 
   const snapByCode = new Map<string, any>();

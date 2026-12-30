@@ -242,6 +242,190 @@ export function SectorsView({
         );
       })()}
 
+      {/* Deep Decision Panels: Money-Flow Slopes (3/5D) + Leader Divergence & Catch-up Radar */}
+      {(decisionInsights?.moneyFlowSlopes || decisionInsights?.leaderDivergence) && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-stretch">
+          {decisionInsights.moneyFlowSlopes && (() => {
+            const flows = decisionInsights.moneyFlowSlopes;
+            const rows = [
+              ...flows.topInflow.slice(0, 4),
+              ...flows.pulseRisks.slice(0, 2),
+              ...flows.outflowRisks.slice(0, 3),
+            ].filter((item, idx, arr) => arr.findIndex((x) => x.thscode === item.thscode) === idx).slice(0, 8);
+            const maxAbs = Math.max(8, ...rows.map((r) => Math.abs(r.flowSlopePct)));
+            return (
+              <section className="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">资金流连续 3/5 日净流入斜率</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">{flows.summary}</p>
+                  </div>
+                  <span className="text-[11px] font-mono text-slate-400 shrink-0">
+                    覆盖 {flows.historyCount} 行业
+                  </span>
+                </div>
+                {rows.length === 0 ? (
+                  <div className="flex-1 flex items-center justify-center py-8 text-xs text-slate-400">
+                    暂未获取到行业历史日线序列，接入后自动测算 3/5 日量价资金流斜率。
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto mt-2">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th className="py-2 pl-2 pr-2 text-left font-medium">板块</th>
+                          <th className="py-2 px-2 text-right font-medium">当日</th>
+                          <th className="py-2 px-2 text-center font-medium">5日流向斜率</th>
+                          <th className="py-2 px-2 text-right font-medium">持续</th>
+                          <th className="py-2 pl-2 pr-2 text-left font-medium">形态判定</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {rows.map((item) => {
+                          const pos = item.flowSlopePct >= 0;
+                          const pctW = Math.min(50, Math.max(4, (Math.abs(item.flowSlopePct) / maxAbs) * 50));
+                          const badgeCls =
+                            item.signal === 'accelerating'
+                              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                              : item.signal === 'steady_inflow'
+                                ? 'bg-[#FFF7ED] border-[#FED7AA] text-[#C2410C]'
+                                : item.signal === 'one_day_pulse'
+                                  ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                                  : item.signal === 'steady_outflow'
+                                    ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+                                    : 'bg-slate-50 border-slate-200 text-slate-600';
+                          const barColor =
+                            item.signal === 'accelerating'
+                              ? 'bg-[#C81E1E]'
+                              : item.signal === 'steady_inflow'
+                                ? 'bg-[#EA580C]'
+                                : item.signal === 'one_day_pulse'
+                                  ? 'bg-[#D97706]'
+                                  : item.signal === 'steady_outflow'
+                                    ? 'bg-[#0E7C5A]'
+                                    : 'bg-slate-400';
+                          return (
+                            <tr
+                              key={item.thscode}
+                              onClick={() => onSelectSectorCode(item.thscode)}
+                              className="hover:bg-slate-50 cursor-pointer"
+                            >
+                              <td className="py-2 pl-2 pr-2 font-medium text-slate-900 whitespace-nowrap">{item.name}</td>
+                              <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(item.pctChange)}`}>
+                                {item.pctChange >= 0 ? '+' : ''}
+                                {item.pctChange.toFixed(1)}%
+                              </td>
+                              <td className="py-2 px-2 whitespace-nowrap">
+                                <div className="flex items-center gap-2 justify-center">
+                                  <div className="relative w-24 h-2.5 bg-slate-100 rounded-xs overflow-hidden">
+                                    <div className="absolute left-1/2 top-0 bottom-0 w-px bg-slate-300" />
+                                    <div
+                                      className={`absolute top-0 bottom-0 ${barColor}`}
+                                      style={pos ? { left: '50%', width: `${pctW}%` } : { right: '50%', width: `${pctW}%` }}
+                                    />
+                                  </div>
+                                  <span className={`font-mono text-[11px] tabular-nums w-12 text-right ${pos ? 'text-[#C81E1E]' : 'text-[#0E7C5A]'}`}>
+                                    {pos ? '+' : ''}
+                                    {item.flowSlopePct.toFixed(1)}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="py-2 px-2 text-right font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                                {item.consecutiveInflowDays > 0
+                                  ? `连入${item.consecutiveInflowDays}日`
+                                  : item.consecutiveOutflowDays > 0
+                                    ? `连出${item.consecutiveOutflowDays}日`
+                                    : '拉锯'}
+                              </td>
+                              <td className="py-2 pl-2 pr-2 whitespace-nowrap">
+                                <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-xs border ${badgeCls}`}>
+                                  {item.signalLabel}
+                                </span>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+
+          {decisionInsights.leaderDivergence && (() => {
+            const ld = decisionInsights.leaderDivergence;
+            return (
+              <section className="xl:col-span-6 bg-white border border-slate-200 rounded-lg p-5 flex flex-col">
+                <div className="flex flex-wrap items-start justify-between gap-2 pb-3 border-b border-slate-100">
+                  <div>
+                    <h3 className="text-sm font-semibold text-slate-900">领涨板块与龙头股背离 / 补涨雷达</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">{ld.summary}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-[10px] font-mono shrink-0">
+                    <span className="px-1.5 py-0.5 rounded-xs bg-[#FEF2F2] text-[#C81E1E]">共振 {ld.resonanceCount}</span>
+                    <span className="px-1.5 py-0.5 rounded-xs bg-[#EFF6FF] text-[#1D4ED8]">补涨 {ld.catchUpCount}</span>
+                    <span className="px-1.5 py-0.5 rounded-xs bg-[#FFFBEB] text-[#B45309]">背离 {ld.divergenceCount}</span>
+                  </div>
+                </div>
+                <div className="overflow-x-auto mt-2">
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 pl-2 pr-2 text-left font-medium">板块</th>
+                        <th className="py-2 px-2 text-right font-medium">涨跌</th>
+                        <th className="py-2 px-2 text-left font-medium">信号</th>
+                        <th className="py-2 px-2 text-left font-medium">梯队 / 炸跌停</th>
+                        <th className="py-2 pl-2 pr-2 text-left font-medium">代表前排</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {ld.items.slice(0, 8).map((item) => {
+                        const cls =
+                          item.status === 'leader_divergence'
+                            ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                            : item.status === 'resonance'
+                              ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+                              : item.status === 'catch_up_opportunity'
+                                ? 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
+                                : item.status === 'broad_weak'
+                                  ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+                                  : 'bg-slate-50 border-slate-200 text-slate-600';
+                        return (
+                          <tr
+                            key={item.thscode}
+                            title={item.note}
+                            onClick={() => onSelectSectorCode(item.thscode)}
+                            className="hover:bg-slate-50 cursor-pointer"
+                          >
+                            <td className="py-2 pl-2 pr-2 font-medium text-slate-900 whitespace-nowrap">{item.name}</td>
+                            <td className={`py-2 px-2 text-right font-mono tabular-nums whitespace-nowrap ${getPctColorClass(item.sectorPctChange)}`}>
+                              {item.sectorPctChange >= 0 ? '+' : ''}
+                              {item.sectorPctChange.toFixed(1)}%
+                            </td>
+                            <td className="py-2 px-2 whitespace-nowrap">
+                              <span className={`px-1.5 py-0.5 text-[10px] font-medium rounded-xs border ${cls}`}>
+                                {item.statusLabel}
+                              </span>
+                            </td>
+                            <td className="py-2 px-2 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                              {item.maxBoardHeight}板 · 首{item.firstBoardCount} · 炸{item.brokenCount}/跌{item.limitDownCount}
+                            </td>
+                            <td className="py-2 pl-2 pr-2 text-[11px] text-slate-600 whitespace-nowrap">
+                              {item.leaderNames.length > 0 ? item.leaderNames.join('、') : '—'}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            );
+          })()}
+        </div>
+      )}
+
       {/* Toolbar */}
       <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-md w-fit">

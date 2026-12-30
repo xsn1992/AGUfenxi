@@ -32,6 +32,7 @@ export function ReportForecastView({
     { kind: 'sectors', index: '03', title: '行业五维活跃度', desc: 'TOP10拆解 · 资金占比 · 走弱观察' },
     { kind: 'concepts', index: '04', title: '概念热度与分歧', desc: 'TOP8题材 · 炸板回落 · 催化热词' },
     { kind: 'positions', index: '05', title: '位置区与量价', desc: '60日通道 · 5档温度 · 8大指数矩阵' },
+    { kind: 'deep', index: '06', title: '深度数据雷达', desc: '资金斜率 · 前排分歧 · 相似胜率' },
   ] as const;
 
   const handleDownloadAllDouyin = () => {
@@ -319,7 +320,7 @@ export function ReportForecastView({
                 </span>
               </div>
               <p className="text-xs text-slate-500">
-                2160×2880 高清竖图，完整保留 5 大模块核心数据（不缩减内容），已去掉个股名、代码与仓位买卖指令，适合抖音图文轮播。仅供参考，不提供任何建议。
+                2160×2880 高清竖图，完整保留 6 大模块核心数据（不缩减内容），已去掉个股名、代码与仓位买卖指令，适合抖音图文轮播。仅供参考，不提供任何建议。
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -333,11 +334,11 @@ export function ReportForecastView({
               </button>
               <a
                 href={`/api/charts/douyin/poster/${activeReport.tradeDate}.png?download=1${douyinRefreshKey ? `&v=${douyinRefreshKey}` : ''}`}
-                download={`douyin-poster-5in1-${activeReport.tradeDate}.png`}
+                download={`douyin-poster-6in1-${activeReport.tradeDate}.png`}
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#C81E1E] rounded-md hover:bg-[#991B1B] transition-colors whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                下载 5 合 1 高清抖音长图
+                下载 6 合 1 高清抖音长图
               </a>
               <button
                 type="button"
@@ -346,16 +347,16 @@ export function ReportForecastView({
                 className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium text-white bg-[#0F172A] rounded-md hover:bg-slate-800 disabled:opacity-50 transition-colors cursor-pointer whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                {downloadingAll ? '正在逐张触发…' : '一键下载全部 5 张'}
+                {downloadingAll ? '正在逐张触发…' : '一键下载全部 6 张'}
               </button>
             </div>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 px-4 py-2.5 rounded-md bg-slate-50 border border-slate-200 text-xs">
             <div className="text-slate-700">
-              <span className="font-semibold text-slate-900">5 合 1 抖音竖版长海报</span>
+              <span className="font-semibold text-slate-900">6 合 1 抖音竖版长海报</span>
               <span className="text-slate-400 mx-1.5">·</span>
-              <span>已将下方 5 张模块无缝拼接为单张高清竖版大图（统一顶栏与底栏免责，钉钉第 3 条自动直推）。</span>
+              <span>已将下方 6 张模块无缝拼接为单张高清竖版大图（统一顶栏与底栏免责，钉钉第 3 条自动直推）。</span>
             </div>
             <a
               href={`/api/charts/douyin/poster/${activeReport.tradeDate}.png?${douyinRefreshKey ? `refresh=1&v=${douyinRefreshKey}` : ''}`}
@@ -367,7 +368,7 @@ export function ReportForecastView({
             </a>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
             {douyinCards.map((card) => {
               const refreshParam = douyinRefreshKey ? `&refresh=1&v=${douyinRefreshKey}` : '';
               const previewUrl = `/api/charts/douyin/${card.kind}/${activeReport.tradeDate}.png?${refreshParam.replace(/^&/, '')}`;

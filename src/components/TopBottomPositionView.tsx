@@ -948,6 +948,133 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
           </div>
         </section>
       )}
+
+      {/* Historical Analog KNN Matching & Win-Rate Projection */}
+      {decisionInsights?.historicalAnalogs && (() => {
+        const analog = decisionInsights.historicalAnalogs;
+        const biasCls =
+          analog.bias === 'bull'
+            ? 'bg-[#FEF2F2] border-[#FECACA] text-[#C81E1E]'
+            : analog.bias === 'bear'
+              ? 'bg-[#F0FDF4] border-[#BBF7D0] text-[#0E7C5A]'
+              : 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]';
+        return (
+          <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-start justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    历史相似盘面匹配与次日胜率推演（{analog.indexName}）
+                  </h3>
+                  <span className={`px-2 py-0.5 text-[11px] font-semibold rounded-sm border ${biasCls}`}>
+                    {analog.biasLabel}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500">{analog.summary}</p>
+              </div>
+              <div className="text-[11px] font-mono text-slate-400 shrink-0">
+                回溯 {analog.lookbackBars} 日 · 候选 {analog.candidateCount} 日 · 匹配 Top {analog.matchCount}
+              </div>
+            </div>
+
+            {analog.matchCount > 0 && (
+              <div className="p-5 grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+                <div className="xl:col-span-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {analog.horizons.map((h) => {
+                    const color =
+                      h.winRatePct >= 60
+                        ? 'text-[#C81E1E]'
+                        : h.winRatePct <= 40
+                          ? 'text-[#0E7C5A]'
+                          : 'text-[#B45309]';
+                    const barColor =
+                      h.winRatePct >= 60
+                        ? 'bg-[#C81E1E]'
+                        : h.winRatePct <= 40
+                          ? 'bg-[#0E7C5A]'
+                          : 'bg-[#D97706]';
+                    return (
+                      <div key={h.horizonDays} className="p-3.5 rounded-md border border-slate-200 bg-slate-50/70 space-y-2">
+                        <div className="text-[11px] font-semibold text-slate-700">T+{h.horizonDays} 胜率</div>
+                        <div className={`text-2xl font-mono font-semibold tabular-nums ${color}`}>
+                          {h.winRatePct.toFixed(0)}%
+                        </div>
+                        <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                          <div className={`h-full ${barColor}`} style={{ width: `${Math.min(100, h.winRatePct)}%` }} />
+                        </div>
+                        <div className="space-y-1 pt-1 text-[11px] font-mono tabular-nums text-slate-600">
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-500">均益</span>
+                            <span className={getPctColorClass(h.avgReturnPct)}>
+                              {h.avgReturnPct >= 0 ? '+' : ''}{h.avgReturnPct.toFixed(2)}%
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-500">中位</span>
+                            <span className={getPctColorClass(h.medianReturnPct)}>
+                              {h.medianReturnPct >= 0 ? '+' : ''}{h.medianReturnPct.toFixed(2)}%
+                            </span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="font-sans text-slate-500">极值</span>
+                            <span className="text-slate-700">
+                              {h.maxLossPct.toFixed(1)}%/{h.maxGainPct >= 0 ? '+' : ''}{h.maxGainPct.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="xl:col-span-7 overflow-x-auto">
+                  <div className="text-xs font-semibold text-slate-800 mb-2">最相似历史交易日 TOP 5（无未来函数）</div>
+                  <table className="w-full text-xs">
+                    <thead className="bg-slate-50 text-[11px] text-slate-500 border-b border-slate-200">
+                      <tr>
+                        <th className="py-2 pl-3 pr-2 text-left font-medium">日期</th>
+                        <th className="py-2 px-2 text-right font-medium">相似度</th>
+                        <th className="py-2 px-2 text-right font-medium">当日</th>
+                        <th className="py-2 px-2 text-right font-medium">前5日</th>
+                        <th className="py-2 px-2 text-right font-medium">量比</th>
+                        <th className="py-2 px-2 text-right font-medium">后T+1</th>
+                        <th className="py-2 px-2 text-right font-medium">后T+3</th>
+                        <th className="py-2 pl-2 pr-3 text-right font-medium">后T+5</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 font-mono tabular-nums">
+                      {analog.matches.map((m) => (
+                        <tr key={m.date} className="hover:bg-slate-50">
+                          <td className="py-2 pl-3 pr-2 text-slate-900 whitespace-nowrap">{m.date}</td>
+                          <td className="py-2 px-2 text-right font-semibold text-[#1D4ED8] whitespace-nowrap">
+                            {m.similarityPct.toFixed(1)}%
+                          </td>
+                          <td className={`py-2 px-2 text-right whitespace-nowrap ${getPctColorClass(m.r1Pct)}`}>
+                            {m.r1Pct >= 0 ? '+' : ''}{m.r1Pct.toFixed(2)}%
+                          </td>
+                          <td className={`py-2 px-2 text-right whitespace-nowrap ${getPctColorClass(m.r5Pct)}`}>
+                            {m.r5Pct >= 0 ? '+' : ''}{m.r5Pct.toFixed(2)}%
+                          </td>
+                          <td className="py-2 px-2 text-right text-slate-600 whitespace-nowrap">{m.volRatio.toFixed(2)}</td>
+                          <td className={`py-2 px-2 text-right font-semibold whitespace-nowrap ${getPctColorClass(m.next1dPct)}`}>
+                            {m.next1dPct >= 0 ? '+' : ''}{m.next1dPct.toFixed(2)}%
+                          </td>
+                          <td className={`py-2 px-2 text-right whitespace-nowrap ${getPctColorClass(m.next3dPct)}`}>
+                            {m.next3dPct >= 0 ? '+' : ''}{m.next3dPct.toFixed(2)}%
+                          </td>
+                          <td className={`py-2 pl-2 pr-3 text-right font-semibold whitespace-nowrap ${getPctColorClass(m.next5dPct)}`}>
+                            {m.next5dPct >= 0 ? '+' : ''}{m.next5dPct.toFixed(2)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </section>
+        );
+      })()}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildDouyinConceptsSvg,
+  buildDouyinDeepRadarSvg,
   buildDouyinLongPosterSvg,
   buildDouyinOverviewSvg,
   buildDouyinPositionsSvg,
@@ -31,7 +32,7 @@ test('sanitizeDouyinText rewrites risky finance terms into neutral reader-friend
   assert.ok(safe.includes('上沿参考'));
 });
 
-test('all 5 Douyin 3:4 vertical SVG cards satisfy full content parity, branding, and OCR compliance', () => {
+test('all 6 Douyin 3:4 vertical SVG cards satisfy full content parity, branding, and OCR compliance', () => {
   const payload = buildMarketOverview(buildSeedMarketInput());
   const cards = [
     { name: 'overview', svg: buildDouyinOverviewSvg(payload), mustInclude: ['八大核心指数', '连板最高高度', '封板率'] },
@@ -39,6 +40,7 @@ test('all 5 Douyin 3:4 vertical SVG cards satisfy full content parity, branding,
     { name: 'sectors', svg: buildDouyinSectorsSvg(payload), mustInclude: ['TOP 10', '走弱观察行业', '资金净额'] },
     { name: 'concepts', svg: buildDouyinConceptsSvg(payload), mustInclude: ['热点概念题材', '炸板分歧回落统计', '异动催化热词'] },
     { name: 'positions', svg: buildDouyinPositionsSvg(payload), mustInclude: ['60 日量价通道', '五档点位温度分布', '量比', '20日成本重心'] },
+    { name: 'deep', svg: buildDouyinDeepRadarSvg(payload), mustInclude: ['行业近 3/5 日量价资金流斜率', '领涨方向前排分歧与低位扩散雷达', '历史相似盘面匹配统计'] },
   ];
 
   for (const card of cards) {
@@ -56,7 +58,7 @@ test('all 5 Douyin 3:4 vertical SVG cards satisfy full content parity, branding,
   }
 });
 
-test('buildDouyinLongPosterSvg stitches all 5 sections with single unified header/footer and passes OCR compliance', () => {
+test('buildDouyinLongPosterSvg stitches all 6 sections with single unified header/footer and passes OCR compliance', () => {
   const payload = buildMarketOverview(buildSeedMarketInput());
   const poster = buildDouyinLongPosterSvg(payload);
 
@@ -66,7 +68,8 @@ test('buildDouyinLongPosterSvg stitches all 5 sections with single unified heade
   assert.equal(poster.split(HEADER_COPYRIGHT).length - 1, 1, 'should have exactly one top copyright header');
   assert.equal(poster.split(HEADER_SOURCE).length - 1, 1, 'should have exactly one data source header');
   assert.equal(poster.split(FOOTER_TEXT).length - 1, 1, 'should have exactly one bottom disclaimer footer');
-  for (const tag of ['01', '02', '03', '04', '05']) {
+  assert.ok(poster.includes('DOUYIN POSTER · 6 IN 1'));
+  for (const tag of ['01', '02', '03', '04', '05', '06']) {
     assert.ok(poster.includes(`<!-- Section ${tag} Divider -->`), `missing section ${tag} divider`);
     assert.ok(poster.includes(`<!-- Section ${tag} Body -->`), `missing section ${tag} body`);
   }
