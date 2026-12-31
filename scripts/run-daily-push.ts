@@ -130,7 +130,12 @@ async function main() {
     throw new Error('缺少 DINGTALK_WEBHOOK_URL 环境变量');
   }
 
-  const overview = await getMarketOverview(true);
+  let overview = await getMarketOverview(true);
+  if (!dryRun && !force && overview.dataSource !== 'fuyao_live') {
+    console.warn(`[RETRY] 首次拉取未获实时行情（${overview.dataSourceNote}），4秒后重试一次...`);
+    await sleep(4000);
+    overview = await getMarketOverview(true);
+  }
   if (!dryRun && !force) {
     const postGuard = evaluateTradingDayPushGuard({
       tradeDate: overview.tradeDate,
@@ -138,7 +143,7 @@ async function main() {
       force: false,
     });
     if (!postGuard.shouldPush) {
-      console.log(`[SKIP] ${postGuard.reason}`);
+      console.log(`[SKIP] ${postGuard.reason}｜详情：${overview.dataSourceNote}`);
       return;
     }
   }
