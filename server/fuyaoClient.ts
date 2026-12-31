@@ -215,28 +215,52 @@ function formatDateFromMs(ms: number): string {
   return `${y}-${m}-${d}`;
 }
 
-async function fuyaoGet<T = any>(path: string, apiKey: string): Promise<T> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 12000);
-  try {
-    const res = await fetch(`${FUYAO_BASE}${path}`, {
-      headers: {
-        'X-api-key': apiKey,
-        Accept: 'application/json',
-      },
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new Error(`Fuyao HTTP ${res.status}: ${path}`);
+async function fuyaoGet<T = any>(path: string, apiKey: string, maxAttempts = 3): Promise<T> {
+  let lastErr: unknown;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 15000);
+    try {
+      const res = await fetch(`${FUYAO_BASE}${path}`, {
+        headers: {
+          'X-api-key': apiKey,
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        const retryable = res.status === 429 || res.status >= 500;
+        const err = new Error(`Fuyao HTTP ${res.status}: ${path}`);
+        if (retryable && attempt < maxAttempts) {
+          lastErr = err;
+          console.warn(`[fuyaoGet] retry ${attempt}/${maxAttempts} after HTTP ${res.status}: ${path}`);
+          await new Promise((r) => setTimeout(r, 700 * attempt));
+          continue;
+        }
+        throw err;
+      }
+      const json = (await res.json()) as { code: number; message: string; data: T };
+      if (json.code !== 0) {
+        throw new Error(`Fuyao API error (${json.code}): ${json.message}`);
+      }
+      return json.data;
+    } catch (err) {
+      lastErr = err;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/Fuyao API error|Fuyao HTTP 4\d\d/.test(msg) && !/HTTP 429/.test(msg)) {
+        throw err;
+      }
+      if (attempt < maxAttempts) {
+        console.warn(`[fuyaoGet] retry ${attempt}/${maxAttempts} after error (${msg}): ${path}`);
+        await new Promise((r) => setTimeout(r, 700 * attempt));
+        continue;
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
     }
-    const json = (await res.json()) as { code: number; message: string; data: T };
-    if (json.code !== 0) {
-      throw new Error(`Fuyao API error (${json.code}): ${json.message}`);
-    }
-    return json.data;
-  } finally {
-    clearTimeout(timer);
   }
+  throw lastErr instanceof Error ? lastErr : new Error(`Fuyao request failed: ${path}`);
 }
 
 export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayload {
@@ -402,24 +426,35 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   const endMs = Date.now();
   const startMs = endMs - 420 * 86400 * 1000;
 
-  const [idxSnap, idxHist, catalog, stats, luPool, ldPool, lbPool, ladderRes, lhbRes, hotRes, abnRes, styleRatioInput] =
-    await Promise.all([
-      fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${codes}`, apiKey),
-      fuyaoGet(
-        `/api/a-share-index/prices/historical-batch?thscodes=${codes}&interval=1d&start=${startMs}&end=${endMs}`,
-        apiKey
-      ),
-      fuyaoGet(`/api/a-share-index/catalog/ths-index-list?tag=industry`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/limit-up-statistics`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/limit-up-pool?page_size=50`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/limit-down-pool?page_size=40`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/limit-break-pool?page=1&size=80&sort_field=open_times&sort_dir=desc`, apiKey).catch(() => ({ item: [] })),
-      fuyaoGet(`/api/a-share/special-data/limit-up-ladder`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/dragon-tiger-list?page_size=30`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/hot-stock-list`, apiKey),
-      fuyaoGet(`/api/a-share/special-data/abnormal-monitor-list`, apiKey).catch(() => ({ item: [] })),
-      fetchStyleRatioHistory(apiKey, endMs).catch(() => undefined),
-    ]);
+  const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+  // Wave 1 (4 core calls): indices, history, sector catalog, limit stats
+  const [idxSnap, idxHist, catalog, stats] = await Promise.all([
+    fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${codes}`, apiKey),
+    fuyaoGet(
+      `/api/a-share-index/prices/historical-batch?thscodes=${codes}&interval=1d&start=${startMs}&end=${endMs}`,
+      apiKey
+    ),
+    fuyaoGet(`/api/a-share-index/catalog/ths-index-list?tag=industry`, apiKey),
+    fuyaoGet(`/api/a-share/special-data/limit-up-statistics`, apiKey),
+  ]);
+  await pause(180);
+
+  // Wave 2 (4 pool calls): limit-up, limit-down, ladder, dragon-tiger
+  const [luPool, ldPool, ladderRes, lhbRes] = await Promise.all([
+    fuyaoGet(`/api/a-share/special-data/limit-up-pool?page_size=50`, apiKey),
+    fuyaoGet(`/api/a-share/special-data/limit-down-pool?page_size=40`, apiKey),
+    fuyaoGet(`/api/a-share/special-data/limit-up-ladder`, apiKey),
+    fuyaoGet(`/api/a-share/special-data/dragon-tiger-list?page_size=30`, apiKey),
+  ]);
+  await pause(180);
+
+  // Wave 3 (3 secondary calls): limit-break, hot stocks, abnormal monitors
+  const [lbPool, hotRes, abnRes] = await Promise.all([
+    fuyaoGet(`/api/a-share/special-data/limit-break-pool?page=1&size=80&sort_field=open_times&sort_dir=desc`, apiKey).catch(() => ({ item: [] })),
+    fuyaoGet(`/api/a-share/special-data/hot-stock-list`, apiKey),
+    fuyaoGet(`/api/a-share/special-data/abnormal-monitor-list`, apiKey).catch(() => ({ item: [] })),
+  ]);
 
   // Collect active stock codes for reverse concept/industry mapping and anomaly reasons
   const activeStockCodes: string[] = [];
@@ -447,10 +482,13 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     chunks.push(l1List.slice(i, i + 35).map((x) => x.thscode));
   }
 
-  const [secSnaps, conceptMapRes, industryMapRes, anomalyRes] = await Promise.all([
-    Promise.all(
-      chunks.map((c) => fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${c.join(',')}`, apiKey))
-    ),
+  const secSnaps: any[] = [];
+  for (let i = 0; i < chunks.length; i++) {
+    if (i > 0) await pause(120);
+    secSnaps.push(await fuyaoGet(`/api/a-share-index/prices/snapshot?thscodes=${chunks[i].join(',')}`, apiKey));
+  }
+
+  const [conceptMapRes, industryMapRes, anomalyRes] = await Promise.all([
     reverseCodesCsv
       ? fuyaoGet(
           `/api/a-share-index/constituents/ths-index-list-by-stock?thscode=${reverseCodesCsv}&type=cn_concept`,
@@ -787,7 +825,9 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   const lhbOrgNetWan = dragonTigerList.reduce((acc, st) => acc + (st.orgNetValueWan || 0), 0);
   const lhbHotMoneyNetWan = dragonTigerList.reduce((acc, st) => acc + (st.hotMoneyNetValueWan || 0), 0);
 
-  const [institutionalFutures, capitalFlowStructure, marginSnapshot] = await Promise.all([
+  // Defer heavy 5-year style-ratio history fetch to optional final wave so it never contends with core data
+  const [styleRatioInput, institutionalFutures, capitalFlowStructure, marginSnapshot] = await Promise.all([
+    fetchStyleRatioHistory(apiKey, endMs).catch(() => undefined),
     fetchInstitutionalFuturesPositions(apiKey, tradeDate).catch(() => undefined),
     fetchCapitalFlowStructure(tradeDate, lhbOrgNetWan, lhbHotMoneyNetWan, sectorPctMap).catch(() => undefined),
     fetchMarginHistorySummary().catch(() => null),
@@ -892,6 +932,7 @@ export async function getMarketOverview(forceRefresh = false): Promise<MarketOve
       cachedOverview = { payload, fetchedAt: Date.now() };
       return payload;
     } catch (err) {
+      console.error('[fuyaoClient] fetchLiveFuyaoBundle failed:', err instanceof Error ? err.stack || err.message : err);
       const seed = finalizeOverview(
         attachHistoryInsights(
           buildMarketOverview({
