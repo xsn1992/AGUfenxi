@@ -183,10 +183,14 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
                     <span className="text-xs text-slate-500 font-mono tabular-nums">
                       五维评分 {pick.sectorScore}
                     </span>
-                    <span className="text-slate-300" aria-hidden="true">·</span>
-                    <span className="text-xs text-slate-500">
-                      {pick.logicTags.slice(0, 3).join(' / ')}
-                    </span>
+                    {pick.logicTags.length > 0 && (
+                      <>
+                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span className="text-xs text-slate-500">
+                          {pick.logicTags.slice(0, 3).join(' / ')}
+                        </span>
+                      </>
+                    )}
                   </div>
 
                   <div className="flex flex-wrap items-baseline gap-4 shrink-0 font-mono tabular-nums text-xs">
