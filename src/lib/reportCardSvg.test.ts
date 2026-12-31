@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildBottomFundsCardSvg,
   buildConceptsCardSvg,
   buildDeepRadarCardSvg,
   buildOverviewCardSvg,
@@ -199,3 +200,103 @@ test('buildStyleRatioCardSvg renders populated Growth/Dividend ratio and empty f
   assert.ok(!svg.includes('量化'));
   assert.ok(!svg.includes('NaN'));
 });
+
+test('buildBottomFundsCardSvg renders bottom checklist, weekly mainlines, futures, and 4-tier capital flows without NaN or banned terms', () => {
+  const payload = buildMarketOverview(buildSeedMarketInput());
+  const emptySvg = buildBottomFundsCardSvg(payload);
+  assert.ok(emptySvg.startsWith('<?xml version="1.0"'));
+  assert.ok(emptySvg.includes('</svg>'));
+  assert.ok(emptySvg.includes(HEADER_COPYRIGHT));
+  assert.ok(emptySvg.includes(FOOTER_TEXT));
+  assert.ok(emptySvg.includes('CARD 08 / BOTTOM CHECKLIST'));
+  assert.ok(!emptySvg.includes('量化'));
+  assert.ok(!emptySvg.includes('NaN'));
+
+  const populated = {
+    ...payload,
+    decisionInsights: {
+      ...payload.decisionInsights!,
+      institutionalFutures: {
+        tradeDate: '2026-12-30',
+        dataSource: 'fuyao_live' as const,
+        dataSourceNote: '同花顺扶摇实时数据',
+        totalLong: 120500,
+        totalLongChange: 3200,
+        totalShort: 131200,
+        totalShortChange: -1400,
+        totalNet: -10700,
+        totalNetChange: 4600,
+        biasLabel: '空头回补偏暖' as const,
+        summary: '机构净空单收敛',
+        varieties: [
+          {
+            varietyCode: 'IF' as const,
+            varietyName: '沪深300股指期货',
+            indexName: '沪深300',
+            date: '2026-12-30',
+            volume: 85000,
+            volumeChange: 4100,
+            longPosition: 45200,
+            longChange: 1200,
+            shortPosition: 48600,
+            shortChange: -500,
+            netPosition: -3400,
+            netChange: 1700,
+            mainClosePrice: 3920,
+            mainChangePct: 0.55,
+            topLongMembers: [
+              { companyName: '中信期货', longPosition: 12400, longChange: 420, shortPosition: 8100, shortChange: -100, netPosition: 4300, netChange: 520, threeDayNetChange: 900, fiveDayNetChange: 1200, dayMood: 0.6 },
+            ],
+            topShortMembers: [
+              { companyName: '海通期货', longPosition: 6200, longChange: -50, shortPosition: 11200, shortChange: -320, netPosition: -5000, netChange: 270, threeDayNetChange: 300, fiveDayNetChange: 400, dayMood: 0.4 },
+            ],
+          },
+        ],
+      },
+      capitalFlowStructure: {
+        tradeDate: '2026-12-30',
+        dataSource: 'eastmoney_live' as const,
+        dataSourceNote: '东方财富实时数据',
+        marketTiers: {
+          orgLhbNetYi: 12.4,
+          hotMoneyLhbNetYi: 5.2,
+          superBigNetYi: 96.2,
+          bigNetYi: 3.9,
+          mainNetYi: 100.1,
+          midNetYi: -38.5,
+          smallNetYi: -61.6,
+          shMainNetYi: 62.1,
+          szMainNetYi: 38.0,
+          cybMainNetYi: 19.3,
+          kc50MainNetYi: 11.4,
+          label: '主力机构主导流入' as const,
+          summary: '主力大幅流入，散户小单流出',
+        },
+        bigMoneySectors: [
+          { code: 'BK0448', name: '通信设备', pctChange: 2.8, mainNetYi: 32.4, mainRatioPct: 6.2, superBigNetYi: 24.1, bigNetYi: 8.3, midNetYi: -12.1, smallNetYi: -20.3, smallRatioPct: -3.9, tag: 'big_money' as const },
+        ],
+        retailInflowSectors: [
+          { code: 'BK0475', name: '银行', pctChange: -0.6, mainNetYi: -15.2, mainRatioPct: -2.1, superBigNetYi: -10.5, bigNetYi: -4.7, midNetYi: 3.1, smallNetYi: 12.1, smallRatioPct: 1.7, tag: 'retail_inflow' as const },
+        ],
+        bigMoneyStocks: [
+          { code: '000938', name: '紫光股份', pctChange: 4.5, mainNetYi: 8.6, mainRatioPct: 14.2, superBigNetYi: 6.1, bigNetYi: 2.5, midNetYi: -3.4, smallNetYi: -5.2, smallRatioPct: -8.6, tag: 'big_money' as const },
+        ],
+        retailInflowStocks: [
+          { code: '600519', name: '贵州茅台', pctChange: -0.8, mainNetYi: -4.3, mainRatioPct: -5.1, superBigNetYi: -2.8, bigNetYi: -1.5, midNetYi: 1.2, smallNetYi: 3.1, smallRatioPct: 3.7, tag: 'retail_inflow' as const },
+        ],
+      },
+    },
+  };
+  const svg = buildBottomFundsCardSvg(populated);
+  assert.ok(svg.includes('中信期货'));
+  assert.ok(svg.includes('海通期货'));
+  assert.ok(svg.includes('紫光**'));
+  assert.ok(svg.includes('贵州**'));
+  assert.ok(!svg.includes('紫光股份'));
+  assert.ok(!svg.includes('贵州茅台'));
+  assert.ok(svg.includes('通信设备'));
+  assert.ok(svg.includes('+100亿'));
+  assert.ok(!svg.includes('量化'));
+  assert.ok(!svg.includes('NaN'));
+});
+

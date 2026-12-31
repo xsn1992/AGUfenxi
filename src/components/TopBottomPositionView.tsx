@@ -9,6 +9,7 @@ import type {
   TopBottomStage,
 } from '../types/market';
 import { getPctColorClass } from './Charts';
+import { BottomMainlinePanel } from './BottomMainlinePanel';
 
 interface TopBottomPositionViewProps {
   data: TopBottomPayload;
@@ -1293,6 +1294,11 @@ export function TopBottomPositionView({ data, decisionInsights }: TopBottomPosit
             {decisionInsights.backtest.note}
           </div>
         </section>
+      )}
+
+      {/* Bottom Checklist & Weekly-Locked Bull Market Mainlines */}
+      {decisionInsights?.bottomChecklist && (
+        <BottomMainlinePanel data={decisionInsights.bottomChecklist} />
       )}
 
       {/* Historical Analog KNN Matching & Win-Rate Projection */}

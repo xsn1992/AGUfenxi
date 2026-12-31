@@ -749,6 +749,164 @@ export interface GrowthDividendRatioSummary {
   series: StyleRatioPoint[];
 }
 
+export type BottomIndicatorStatus = 'met' | 'partial' | 'unmet' | 'unavailable';
+
+export interface BottomChecklistItem {
+  id: string;
+  category: '趋势' | '量能' | '估值' | '风格' | '情绪' | '杠杆' | '资金';
+  name: string;
+  historicalRule: string;
+  currentReading: string;
+  status: BottomIndicatorStatus;
+  statusLabel: '已满足' | '部分满足' | '未满足' | '待接入';
+  weight: number;
+  progressPct: number;
+  detail: string;
+  sourceNote: string;
+}
+
+export interface HistoricalBottomCase {
+  period: string;
+  indexLow: string;
+  drawdownPct: string;
+  keyTraits: string;
+  ignitionSignal: string;
+}
+
+export interface BullMainlineItem {
+  id: string;
+  rank: number;
+  name: string;
+  category: '科技成长' | '自主可控' | '高端制造' | '红利底仓' | '政策顺周期' | '医药消费';
+  convictionScore: number;
+  stageLabel: '核心长主线' | '高弹性主线' | '底部反转备选' | '压舱石底仓';
+  thesis: string;
+  catalysts: string;
+  confirmationMetric: string;
+  riskTrigger: string;
+  linkedSectors: string[];
+}
+
+export interface WeeklyBullMainlinePlan {
+  weekKey: string;
+  lockedAt: string;
+  lockExpiresAt: string;
+  validDays: number;
+  isLocked: boolean;
+  lockNote: string;
+  regimeSummary: string;
+  mainlines: BullMainlineItem[];
+}
+
+export interface BottomChecklistPayload {
+  tradeDate: string;
+  metCount: number;
+  partialCount: number;
+  unmetCount: number;
+  totalEvaluated: number;
+  maturityPct: number;
+  stageLabel: '大底左侧蓄势' | '磨底验证中' | '结构震荡' | '偏热非底部';
+  summary: string;
+  metSummary: string;
+  missingSummary: string;
+  marginBalanceYi?: number | null;
+  marginRatioPct?: number | null;
+  marginNetBuyYi?: number | null;
+  marginDate?: string | null;
+  indicators: BottomChecklistItem[];
+  historicalCases: HistoricalBottomCase[];
+  weeklyMainlines: WeeklyBullMainlinePlan;
+}
+
+export interface FuturesMemberItem {
+  companyName: string;
+  longPosition: number;
+  longChange: number;
+  shortPosition: number;
+  shortChange: number;
+  netPosition: number;
+  netChange: number;
+  threeDayNetChange: number | null;
+  fiveDayNetChange: number | null;
+  dayMood: number | null;
+}
+
+export interface FuturesVarietySummary {
+  varietyCode: 'IF' | 'IH' | 'IC' | 'IM';
+  varietyName: string;
+  indexName: string;
+  date: string;
+  volume: number;
+  volumeChange: number;
+  longPosition: number;
+  longChange: number;
+  shortPosition: number;
+  shortChange: number;
+  netPosition: number;
+  netChange: number;
+  mainClosePrice: number | null;
+  mainChangePct: number | null;
+  topLongMembers: FuturesMemberItem[];
+  topShortMembers: FuturesMemberItem[];
+}
+
+export interface InstitutionalFuturesPayload {
+  tradeDate: string;
+  dataSource: 'fuyao_live' | 'unavailable';
+  dataSourceNote: string;
+  totalLong: number;
+  totalLongChange: number;
+  totalShort: number;
+  totalShortChange: number;
+  totalNet: number;
+  totalNetChange: number;
+  biasLabel: '机构净偏多' | '空头回补偏暖' | '多空均衡' | '空头加码偏谨慎' | '暂无实盘数据';
+  summary: string;
+  varieties: FuturesVarietySummary[];
+}
+
+export interface EntityCapitalFlowItem {
+  code: string;
+  name: string;
+  pctChange: number;
+  mainNetYi: number; // 超大单 + 大单
+  mainRatioPct: number | null;
+  superBigNetYi: number | null; // 超大单（机构/超级主力）
+  bigNetYi: number | null; // 大单（大户）
+  midNetYi: number | null; // 中单
+  smallNetYi: number | null; // 小单（散户）
+  smallRatioPct: number | null;
+  orgParticipatePct?: number | null;
+  primeCost?: number | null;
+  primeCost20d?: number | null;
+  tag: 'big_money' | 'retail_inflow' | 'mixed';
+}
+
+export interface MarketCapitalFlowPayload {
+  tradeDate: string;
+  dataSource: 'eastmoney_live' | 'fuyao_lhb_only' | 'unavailable';
+  dataSourceNote: string;
+  marketTiers: {
+    orgLhbNetYi: number;
+    hotMoneyLhbNetYi: number;
+    superBigNetYi: number; // 两市超大单（上证+深成）
+    bigNetYi: number; // 两市大单
+    mainNetYi: number; // 两市主力 = 超大+大单
+    midNetYi: number; // 两市中单
+    smallNetYi: number; // 两市小单（散户）
+    shMainNetYi: number;
+    szMainNetYi: number;
+    cybMainNetYi: number;
+    kc50MainNetYi: number;
+    label: '主力机构主导流入' | '大额温和回流' | '散户接盘警惕' | '多方分歧流出' | '仅龙虎榜可得';
+    summary: string;
+  };
+  bigMoneySectors: EntityCapitalFlowItem[];
+  retailInflowSectors: EntityCapitalFlowItem[];
+  bigMoneyStocks: EntityCapitalFlowItem[];
+  retailInflowStocks: EntityCapitalFlowItem[];
+}
+
 export interface DecisionInsightsPayload {
   backtest: SignalBacktestSummary;
   consensus: CrossIndexConsensus;
@@ -768,6 +926,9 @@ export interface DecisionInsightsPayload {
   leaderDivergence?: LeaderDivergenceSummary;
   historicalAnalogs?: HistoricalAnalogSummary;
   styleRatio?: GrowthDividendRatioSummary;
+  bottomChecklist?: BottomChecklistPayload;
+  institutionalFutures?: InstitutionalFuturesPayload;
+  capitalFlowStructure?: MarketCapitalFlowPayload;
 }
 
 export interface MarketOverviewPayload {

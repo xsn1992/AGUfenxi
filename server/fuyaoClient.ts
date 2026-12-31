@@ -39,6 +39,19 @@ import {
   computeMoneyFlowSlopes,
 } from '../src/lib/deepDecisionEngine';
 import { computeGrowthDividendRatio } from '../src/lib/styleRatioEngine';
+import {
+  evaluateBottomChecklist,
+  type MarginSnapshotInput,
+} from '../src/lib/bottomMainlineEngine';
+import {
+  loadLockedWeeklyMainlines,
+  persistWeeklyMainlines,
+} from './weeklyMainlineStore';
+import {
+  fetchCapitalFlowStructure,
+  fetchInstitutionalFuturesPositions,
+  fetchMarginHistorySummary,
+} from './marketFlowClient';
 import { attachHistoryInsights, getLatestPriorSnapshot } from './historyStore';
 import { buildSeedMarketInput } from './seedSnapshot';
 
@@ -83,6 +96,17 @@ interface RawMarketBundle {
     dividendName: string;
     dividendBars: HistoricalBar[];
   };
+  marginSnapshot?: MarginSnapshotInput | null;
+  institutionalFutures?: MarketOverviewPayload['decisionInsights'] extends infer D
+    ? D extends { institutionalFutures?: infer F }
+      ? F
+      : never
+    : never;
+  capitalFlowStructure?: MarketOverviewPayload['decisionInsights'] extends infer D
+    ? D extends { capitalFlowStructure?: infer C }
+      ? C
+      : never
+    : never;
 }
 
 const DIVIDEND_CANDIDATES: Array<{ thscode: string; name: string }> = [
@@ -308,6 +332,25 @@ export function buildMarketOverview(bundle: RawMarketBundle): MarketOverviewPayl
       decisionInsights.styleRatio = ratio;
     }
   }
+  if (bundle.institutionalFutures) {
+    decisionInsights.institutionalFutures = bundle.institutionalFutures;
+  }
+  if (bundle.capitalFlowStructure) {
+    decisionInsights.capitalFlowStructure = bundle.capitalFlowStructure;
+  }
+  decisionInsights.bottomChecklist = evaluateBottomChecklist({
+    tradeDate: bundle.tradeDate,
+    topBottom,
+    trendRisk: decisionInsights.trendRisk,
+    emotionCycle: decisionInsights.emotionCycle,
+    limitDownStructure: decisionInsights.limitDownStructure,
+    styleRatio: decisionInsights.styleRatio,
+    smartMoney: decisionInsights.smartMoney,
+    sectors,
+    margin: bundle.marginSnapshot ?? null,
+    institutionalFutures: decisionInsights.institutionalFutures,
+    capitalFlow: decisionInsights.capitalFlowStructure,
+  });
   decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
     marketSentiment,
     limitStats: bundle.limitStats,
@@ -736,10 +779,24 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     });
   }
 
+  const sectorPctMap = new Map<string, number>();
+  for (const s of sectors) {
+    sectorPctMap.set(s.name, s.pctChange);
+    sectorPctMap.set(s.name.replace(/行业$/, ''), s.pctChange);
+  }
+  const lhbOrgNetWan = dragonTigerList.reduce((acc, st) => acc + (st.orgNetValueWan || 0), 0);
+  const lhbHotMoneyNetWan = dragonTigerList.reduce((acc, st) => acc + (st.hotMoneyNetValueWan || 0), 0);
+
+  const [institutionalFutures, capitalFlowStructure, marginSnapshot] = await Promise.all([
+    fetchInstitutionalFuturesPositions(apiKey, tradeDate).catch(() => undefined),
+    fetchCapitalFlowStructure(tradeDate, lhbOrgNetWan, lhbHotMoneyNetWan, sectorPctMap).catch(() => undefined),
+    fetchMarginHistorySummary().catch(() => null),
+  ]);
+
   return {
     tradeDate,
     dataSource: 'fuyao_live',
-    dataSourceNote: '已直连同花顺扶摇 Financial-API 实时行情、概念反查、炸板池、跌停明细与板块历史日线',
+    dataSourceNote: '已直连同花顺扶摇 Financial-API 实时行情、期指机构持仓、概念反查、炸板池、跌停明细、板块日线，并辅以东财主力/散户资金流与两融汇总',
     indices,
     sectors,
     conceptSnapshots,
@@ -757,11 +814,46 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     sectorHistoryMap,
     prevStockSnapshots,
     styleRatioInput,
+    marginSnapshot,
+    institutionalFutures,
+    capitalFlowStructure,
   };
 }
 
-function finalizeOverview(payload: MarketOverviewPayload): MarketOverviewPayload {
+function finalizeOverview(
+  payload: MarketOverviewPayload,
+  marginSnapshot?: MarginSnapshotInput | null
+): MarketOverviewPayload {
   if (payload.decisionInsights) {
+    const locked = loadLockedWeeklyMainlines(payload.tradeDate);
+    const updatedChecklist = evaluateBottomChecklist({
+      tradeDate: payload.tradeDate,
+      topBottom: payload.topBottom,
+      trendRisk: payload.decisionInsights.trendRisk,
+      emotionCycle: payload.decisionInsights.emotionCycle,
+      limitDownStructure: payload.decisionInsights.limitDownStructure,
+      styleRatio: payload.decisionInsights.styleRatio,
+      smartMoney: payload.decisionInsights.smartMoney,
+      sectors: payload.sectors,
+      margin: marginSnapshot ?? (
+        payload.decisionInsights.bottomChecklist?.marginBalanceYi
+          ? {
+              date: payload.decisionInsights.bottomChecklist.marginDate || payload.tradeDate,
+              balanceYi: payload.decisionInsights.bottomChecklist.marginBalanceYi,
+              ratioOfFloatCapPct: payload.decisionInsights.bottomChecklist.marginRatioPct || 0,
+              netBuyYi: payload.decisionInsights.bottomChecklist.marginNetBuyYi || 0,
+            }
+          : null
+      ),
+      institutionalFutures: payload.decisionInsights.institutionalFutures,
+      capitalFlow: payload.decisionInsights.capitalFlowStructure,
+      lockedWeeklyMainlines: locked,
+    });
+    if (!locked) {
+      persistWeeklyMainlines(updatedChecklist.weeklyMainlines);
+    }
+    payload.decisionInsights.bottomChecklist = updatedChecklist;
+
     payload.decisionInsights.executiveDecision = computeExecutiveDecisionSignal({
       marketSentiment: payload.marketSentiment,
       limitStats: payload.limitStats,
@@ -794,7 +886,8 @@ export async function getMarketOverview(forceRefresh = false): Promise<MarketOve
     try {
       const liveBundle = await fetchLiveFuyaoBundle(apiKey);
       const payload = finalizeOverview(
-        attachHistoryInsights(buildMarketOverview(liveBundle), liveBundle.prevStockSnapshots)
+        attachHistoryInsights(buildMarketOverview(liveBundle), liveBundle.prevStockSnapshots),
+        liveBundle.marginSnapshot
       );
       cachedOverview = { payload, fetchedAt: Date.now() };
       return payload;

@@ -1541,3 +1541,319 @@ export function buildStyleRatioCardSvg(payload: MarketOverviewPayload): string {
 </svg>`;
 }
 
+function fmtSignedInt(val: number | null | undefined): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  const r = Math.round(val);
+  return `${r > 0 ? '+' : ''}${r}`;
+}
+
+function fmtSignedYi(val: number | null | undefined): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  return `${sign}${abs >= 100 ? abs.toFixed(0) : abs.toFixed(1)}亿`;
+}
+
+function truncateText(str: string, maxChars: number): string {
+  const arr = Array.from(String(str ?? '').trim());
+  if (arr.length <= maxChars) return arr.join('');
+  return `${arr.slice(0, Math.max(1, maxChars - 1)).join('')}…`;
+}
+
+/**
+ * Card 8: 底部指标清单 · 周度锁定主线 · 机构股指期货多空 · 四维资金结构 (1200 x 960)
+ */
+export function buildBottomFundsCardSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, decisionInsights } = payload;
+  const bc = decisionInsights?.bottomChecklist;
+  const fut = decisionInsights?.institutionalFutures;
+  const cf = decisionInsights?.capitalFlowStructure;
+
+  const maturityPct = bc ? Math.max(0, Math.min(100, Math.round(bc.maturityPct))) : 0;
+  const maturityColor =
+    maturityPct >= 70 ? '#0E7C5A' : maturityPct >= 45 ? '#D97706' : '#C81E1E';
+  const weekPlan = bc?.weeklyMainlines;
+
+  // --- Upper Left: 8-row Bottom Checklist ---
+  const checklistItems = (bc?.indicators || []).slice(0, 8);
+  const checklistSvg =
+    checklistItems.length > 0
+      ? checklistItems
+          .map((item, idx) => {
+            const ry = 216 + idx * 33;
+            const stColor =
+              item.status === 'met'
+                ? '#0E7C5A'
+                : item.status === 'partial'
+                  ? '#D97706'
+                  : item.status === 'unmet'
+                    ? '#C81E1E'
+                    : '#64748B';
+            const stBg =
+              item.status === 'met'
+                ? '#F0FDF4'
+                : item.status === 'partial'
+                  ? '#FFFBEB'
+                  : item.status === 'unmet'
+                    ? '#FEF2F2'
+                    : '#F1F5F9';
+            return `
+              <line x1="68" y1="${ry + 21}" x2="594" y2="${ry + 21}" stroke="#F1F5F9" stroke-width="1"/>
+              <rect x="68" y="${ry - 3}" width="54" height="19" rx="4" fill="${stBg}"/>
+              <text x="95" y="${ry + 10.5}" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="700" fill="${stColor}">${escapeXml(item.statusLabel)}</text>
+              <text x="132" y="${ry + 10.5}" font-family="${FONT_SANS}" font-size="11.5" font-weight="600" fill="#0F172A">${escapeXml(truncateText(item.name, 10))}</text>
+              <text x="594" y="${ry + 10.5}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="#475569">${escapeXml(truncateText(item.currentReading, 26))}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="331" y="330" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">待同步历史大底对比数据</text>`;
+
+  // --- Upper Right: 5 Weekly-Locked Bull Mainlines ---
+  const mainlines = (weekPlan?.mainlines || []).slice(0, 5);
+  const mainlinesSvg =
+    mainlines.length > 0
+      ? mainlines
+          .map((m, idx) => {
+            const ry = 186 + idx * 59;
+            const stageCol =
+              m.stageLabel === '核心长主线'
+                ? '#C81E1E'
+                : m.stageLabel === '高弹性主线'
+                  ? '#EA580C'
+                  : m.stageLabel === '压舱石底仓'
+                    ? '#2563EB'
+                    : '#0E7C5A';
+            const stageBg =
+              m.stageLabel === '核心长主线'
+                ? '#FEF2F2'
+                : m.stageLabel === '高弹性主线'
+                  ? '#FFF7ED'
+                  : m.stageLabel === '压舱石底仓'
+                    ? '#EFF6FF'
+                    : '#F0FDF4';
+            return `
+              <rect x="652" y="${ry}" width="484" height="51" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+              <rect x="662" y="${ry + 10}" width="22" height="22" rx="5" fill="#0F172A"/>
+              <text x="673" y="${ry + 25.5}" text-anchor="middle" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="#FDE68A">${m.rank}</text>
+              <text x="692" y="${ry + 22}" font-family="${FONT_SANS}" font-size="12.5" font-weight="700" fill="#0F172A">${escapeXml(truncateText(m.name, 14))}</text>
+              <rect x="976" y="${ry + 8}" width="84" height="19" rx="4" fill="${stageBg}"/>
+              <text x="1018" y="${ry + 21}" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="${stageCol}">${escapeXml(m.stageLabel)}</text>
+              <text x="1126" y="${ry + 22}" text-anchor="end" font-family="${FONT_MONO}" font-size="12.5" font-weight="700" fill="${stageCol}">${m.convictionScore}分</text>
+              <text x="692" y="${ry + 41}" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">${escapeXml(truncateText(`${m.linkedSectors.slice(0, 3).join('/')} · ${m.confirmationMetric}`, 38))}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="894" y="330" text-anchor="middle" font-family="${FONT_SANS}" font-size="13" fill="#94A3B8">待生成本周锁定主线</text>`;
+
+  // --- Lower Left: Institutional Futures IF/IH/IC/IM ---
+  const varieties = fut?.varieties || [];
+  const futNetColor = (val: number) => (val > 0 ? '#C81E1E' : val < 0 ? '#0E7C5A' : '#475569');
+  const futuresRowsSvg =
+    fut && fut.dataSource === 'fuyao_live' && varieties.length > 0
+      ? varieties
+          .slice(0, 4)
+          .map((v, idx) => {
+            const ry = 630 + idx * 36;
+            return `
+              <line x1="68" y1="${ry + 22}" x2="562" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="68" y="${ry + 11}" font-family="${FONT_MONO}" font-size="12" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
+              <text x="98" y="${ry + 11}" font-family="${FONT_SANS}" font-size="11" fill="#64748B">${escapeXml(v.indexName)}</text>
+              <text x="234" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#C81E1E">${Math.round(v.longPosition)}</text>
+              <text x="292" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${futNetColor(v.longChange)}">${fmtSignedInt(v.longChange)}</text>
+              <text x="364" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#0E7C5A">${Math.round(v.shortPosition)}</text>
+              <text x="422" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${futNetColor(v.shortChange)}">${fmtSignedInt(v.shortChange)}</text>
+              <text x="498" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" font-weight="700" fill="${futNetColor(v.netPosition)}">${fmtSignedInt(v.netPosition)}</text>
+              <text x="562" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" font-weight="700" fill="${futNetColor(v.netChange)}">${fmtSignedInt(v.netChange)}</text>
+            `;
+          })
+          .join('\n')
+      : `<rect x="68" y="618" width="494" height="106" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+         <text x="315" y="666" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" fill="#64748B">中金所股指期货席位持仓尚未公布或待实时同步</text>
+         <text x="315" y="690" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" fill="#94A3B8">通常于交易日 17:00 后由扶摇接口更新（不伪造历史数据）</text>`;
+
+  const primaryFut = varieties.find((v) => v.varietyCode === 'IF') || varieties[0];
+  const topLongSeats = (primaryFut?.topLongMembers || []).slice(0, 3);
+  const topShortSeats = (primaryFut?.topShortMembers || []).slice(0, 3);
+  const seatsSvg =
+    topLongSeats.length > 0 || topShortSeats.length > 0
+      ? `
+        <line x1="68" y1="780" x2="562" y2="780" stroke="#E2E8F0" stroke-width="1"/>
+        <text x="68" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyCode || 'IF')} 多头席位 TOP 3</text>
+        <text x="328" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyCode || 'IF')} 空头席位 TOP 3</text>
+        ${topLongSeats
+          .map(
+            (m, i) => `
+          <text x="68" y="${821 + i * 21}" font-family="${FONT_SANS}" font-size="10.5" fill="#334155">${escapeXml(truncateText(m.companyName, 6))}</text>
+          <text x="298" y="${821 + i * 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="#C81E1E">${Math.round(m.longPosition)} (${fmtSignedInt(m.longChange)})</text>
+        `
+          )
+          .join('')}
+        ${topShortSeats
+          .map(
+            (m, i) => `
+          <text x="328" y="${821 + i * 21}" font-family="${FONT_SANS}" font-size="10.5" fill="#334155">${escapeXml(truncateText(m.companyName, 6))}</text>
+          <text x="562" y="${821 + i * 21}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="#0E7C5A">${Math.round(m.shortPosition)} (${fmtSignedInt(m.shortChange)})</text>
+        `
+          )
+          .join('')}
+      `
+      : `<text x="68" y="828" font-family="${FONT_SANS}" font-size="11" fill="#94A3B8">提示：${escapeXml(truncateText(fut?.dataSourceNote || '机构席位明细将在盘后同步后展示', 44))}</text>`;
+
+  // --- Lower Right: 4-Tier Capital Flow Structure + Big vs Retail Sectors/Stocks ---
+  const mt = cf?.marketTiers;
+  const isLhbOnly = mt?.label === '仅龙虎榜可得';
+  const tierTiles = [
+    { label: '两市主力', val: isLhbOnly ? null : mt?.mainNetYi },
+    { label: '超大单(机构)', val: isLhbOnly ? null : mt?.superBigNetYi },
+    { label: '大单(大户)', val: isLhbOnly ? null : mt?.bigNetYi },
+    { label: '小单(散户)', val: isLhbOnly ? null : mt?.smallNetYi },
+    { label: '龙虎榜机构', val: mt?.orgLhbNetYi },
+  ];
+  const tierTilesSvg = tierTiles
+    .map((t, i) => {
+      const tx = 622 + i * 104;
+      const numVal = typeof t.val === 'number' && Number.isFinite(t.val) ? t.val : null;
+      const color = numVal === null ? '#64748B' : numVal > 0 ? '#C81E1E' : numVal < 0 ? '#0E7C5A' : '#475569';
+      return `
+        <rect x="${tx}" y="556" width="96" height="52" rx="7" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+        <text x="${tx + 48}" y="575" text-anchor="middle" font-family="${FONT_SANS}" font-size="10.5" fill="#64748B">${escapeXml(t.label)}</text>
+        <text x="${tx + 48}" y="597" text-anchor="middle" font-family="${FONT_MONO}" font-size="13" font-weight="700" fill="${color}">${fmtSignedYi(numVal)}</text>
+      `;
+    })
+    .join('');
+
+  const bigSectors = (cf?.bigMoneySectors || []).slice(0, 4);
+  const retailSectors = (cf?.retailInflowSectors || []).slice(0, 4);
+  const bigStocks = (cf?.bigMoneyStocks || []).slice(0, 4);
+  const retailStocks = (cf?.retailInflowStocks || []).slice(0, 4);
+
+  const renderFlowMiniList = (
+    items: Array<{ name: string; val: number | null; pct: number }>,
+    xLeft: number,
+    xRight: number,
+    yStart: number,
+    masked: boolean,
+    accent: string
+  ) =>
+    items.length > 0
+      ? items
+          .map((it, idx) => {
+            const y = yStart + idx * 24;
+            const displayName = masked ? maskStockName(it.name) : truncateText(it.name, 7);
+            return `
+              <text x="${xLeft}" y="${y}" font-family="${FONT_SANS}" font-size="11" fill="#0F172A">${escapeXml(displayName)}</text>
+              <text x="${xRight - 58}" y="${y}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" font-weight="700" fill="${accent}">${fmtSignedYi(it.val)}</text>
+              <text x="${xRight}" y="${y}" text-anchor="end" font-family="${FONT_MONO}" font-size="10" fill="${pctColor(it.pct)}">${it.pct >= 0 ? '+' : ''}${it.pct.toFixed(1)}%</text>
+            `;
+          })
+          .join('')
+      : `<text x="${xLeft}" y="${yStart + 24}" font-family="${FONT_SANS}" font-size="10.5" fill="#94A3B8">暂无数据</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="960" viewBox="0 0 1200 960">
+  <rect width="1200" height="960" fill="#F5F6F8"/>
+
+  <!-- Top Header Band -->
+  <rect width="1200" height="94" fill="#0F172A"/>
+  <text x="44" y="32" font-family="${FONT_SANS}" font-size="22" font-weight="700" fill="#FFFFFF">底部指标清单 · 周度主线 · 机构期指与四维资金</text>
+  <text x="44" y="56" font-family="${FONT_SANS}" font-size="12" font-weight="500" fill="#FDE68A">版权所有，禁止转载，分析源于：深度思考</text>
+  <text x="44" y="78" font-family="${FONT_SANS}" font-size="12" fill="#94A3B8">数据来源：同花顺 · 东方财富四维资金与两融</text>
+  <text x="1156" y="44" text-anchor="end" font-family="${FONT_MONO}" font-size="19" font-weight="700" fill="${maturityPct >= 70 ? '#34D399' : maturityPct >= 45 ? '#FBBF24' : '#FCA5A5'}">底部成熟度 ${maturityPct}% · ${escapeXml(bc?.stageLabel || '待评估')}</text>
+  <text x="1156" y="70" text-anchor="end" font-family="${FONT_SANS}" font-size="12" fill="#CBD5E1">${weekPlan ? `主线周锁 ${escapeXml(weekPlan.weekKey)}（至 ${escapeXml(weekPlan.lockExpiresAt)}） · ` : ''}${escapeXml(tradeDate)}</text>
+
+  <!-- Upper Left: Historical Bottom Checklist -->
+  <rect x="44" y="108" width="574" height="382" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="138" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">历次大底规律指标清单（8 维对照）</text>
+  <text x="594" y="138" text-anchor="end" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="${maturityColor}">满足 ${bc?.metCount ?? 0} · 部分 ${bc?.partialCount ?? 0} · 未满 ${bc?.unmetCount ?? 0}</text>
+
+  <rect x="68" y="152" width="526" height="11" rx="5.5" fill="#E2E8F0"/>
+  <rect x="68" y="152" width="${Math.max(8, (maturityPct / 100) * 526).toFixed(1)}" height="11" rx="5.5" fill="${maturityColor}"/>
+  <text x="68" y="181" font-family="${FONT_SANS}" font-size="11" fill="#0E7C5A">已满足：${escapeXml(truncateText((bc?.metSummary || '暂无').replace(/^已满足\s*\d+\s*项[：:]/, '').replace(/[。；]$/, ''), 42))}</text>
+  <text x="68" y="199" font-family="${FONT_SANS}" font-size="11" fill="#C81E1E">仍欠缺：${escapeXml(truncateText((bc?.missingSummary || '暂无').replace(/^仍欠缺(?:\/待巩固)?[：:]/, '').replace(/[。；]$/, ''), 42))}</text>
+  <line x1="68" y1="208" x2="594" y2="208" stroke="#E2E8F0" stroke-width="1"/>
+  ${checklistSvg}
+
+  <!-- Upper Right: Weekly Locked Bull Mainlines -->
+  <rect x="632" y="108" width="524" height="382" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="652" y="138" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">后期牛市预计主线（周度锁定 ≥7 天）</text>
+  <rect x="1028" y="121" width="108" height="22" rx="5" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1"/>
+  <text x="1082" y="136" text-anchor="middle" font-family="${FONT_MONO}" font-size="10.5" font-weight="700" fill="#B45309">${escapeXml(weekPlan?.weekKey || '本周锁定')}</text>
+  <text x="652" y="160" font-family="${FONT_SANS}" font-size="11" fill="#64748B">${weekPlan ? escapeXml(`锁定窗口：${weekPlan.lockedAt} 至 ${weekPlan.lockExpiresAt}（至少 7 天稳定不变）`) : '按周固化核心方向，避免逐日反复切换'}</text>
+  <line x1="652" y1="172" x2="1136" y2="172" stroke="#F1F5F9" stroke-width="1"/>
+  ${mainlinesSvg}
+
+  <!-- Lower Left: Institutional Index Futures Positions -->
+  <rect x="44" y="506" width="542" height="394" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="68" y="538" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">机构今日股指期货多空持仓与变化</text>
+  <text x="562" y="538" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${fut && fut.totalNetChange > 0 ? '#C81E1E' : fut && fut.totalNetChange < 0 ? '#0E7C5A' : '#64748B'}">${escapeXml(fut?.biasLabel || '暂无实盘数据')}</text>
+
+  <rect x="68" y="554" width="494" height="44" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+  <text x="84" y="574" font-family="${FONT_SANS}" font-size="11" fill="#64748B">四品种合计净持仓</text>
+  <text x="84" y="591" font-family="${FONT_MONO}" font-size="14" font-weight="700" fill="${fut ? futNetColor(fut.totalNet) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedInt(fut.totalNet) : '—'} 手</text>
+  <text x="272" y="574" font-family="${FONT_SANS}" font-size="11" fill="#64748B">今日净变化</text>
+  <text x="272" y="591" font-family="${FONT_MONO}" font-size="14" font-weight="700" fill="${fut ? futNetColor(fut.totalNetChange) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedInt(fut.totalNetChange) : '—'} 手</text>
+  <text x="454" y="574" font-family="${FONT_SANS}" font-size="11" fill="#64748B">数据结算日</text>
+  <text x="454" y="591" font-family="${FONT_MONO}" font-size="12.5" fill="#0F172A">${escapeXml(fut?.tradeDate || tradeDate)}</text>
+
+  <text x="68" y="618" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">品种</text>
+  <text x="234" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">多单</text>
+  <text x="292" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">多Δ</text>
+  <text x="364" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">空单</text>
+  <text x="422" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">空Δ</text>
+  <text x="498" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">净持仓</text>
+  <text x="562" y="618" text-anchor="end" font-family="${FONT_SANS}" font-size="10.5" font-weight="600" fill="#64748B">净Δ</text>
+  ${futuresRowsSvg}
+  ${seatsSvg}
+
+  <!-- Lower Right: 4-Tier Capital Flow + Big Money vs Retail -->
+  <rect x="600" y="506" width="556" height="394" rx="10" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="622" y="538" font-family="${FONT_SANS}" font-size="16" font-weight="700" fill="#0F172A">主力 / 大户 / 机构 / 散户资金流向</text>
+  <text x="1134" y="538" text-anchor="end" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="${mt && mt.mainNetYi > 0 ? '#C81E1E' : mt && mt.mainNetYi < 0 ? '#0E7C5A' : '#64748B'}">${escapeXml(mt?.label || '仅龙虎榜可得')}</text>
+  ${tierTilesSvg}
+
+  <line x1="622" y1="622" x2="1134" y2="622" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="622" y="644" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="#C81E1E">大额资金流入 TOP 板块</text>
+  <text x="890" y="644" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="#D97706">散户小单流入 TOP 板块</text>
+  ${renderFlowMiniList(
+    bigSectors.map((s) => ({ name: s.name, val: s.mainNetYi, pct: s.pctChange })),
+    622,
+    866,
+    668,
+    false,
+    '#C81E1E'
+  )}
+  <line x1="878" y1="634" x2="878" y2="878" stroke="#F1F5F9" stroke-width="1"/>
+  ${renderFlowMiniList(
+    retailSectors.map((s) => ({ name: s.name, val: s.smallNetYi, pct: s.pctChange })),
+    890,
+    1134,
+    668,
+    false,
+    '#D97706'
+  )}
+
+  <line x1="622" y1="756" x2="1134" y2="756" stroke="#F1F5F9" stroke-width="1"/>
+  <text x="622" y="776" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="#C81E1E">大额资金流入 TOP 个股(脱敏)</text>
+  <text x="890" y="776" font-family="${FONT_SANS}" font-size="11.5" font-weight="700" fill="#D97706">散户小单流入 TOP 个股(脱敏)</text>
+  ${renderFlowMiniList(
+    bigStocks.map((s) => ({ name: s.name, val: s.mainNetYi, pct: s.pctChange })),
+    622,
+    866,
+    800,
+    true,
+    '#C81E1E'
+  )}
+  ${renderFlowMiniList(
+    retailStocks.map((s) => ({ name: s.name, val: s.smallNetYi, pct: s.pctChange })),
+    890,
+    1134,
+    800,
+    true,
+    '#D97706'
+  )}
+
+  <!-- Footer -->
+  <text x="44" y="936" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
+  <text x="1156" y="936" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 08 / BOTTOM CHECKLIST · FUTURES · 4-TIER FUNDS</text>
+</svg>`;
+}

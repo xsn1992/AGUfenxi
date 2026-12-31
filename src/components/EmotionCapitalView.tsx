@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { MarketOverviewPayload } from '../types/market';
 import { getPctColorClass, getSentimentTone, LadderBarChart } from './Charts';
+import { FuturesCapitalFlowPanel } from './FuturesCapitalFlowPanel';
 
 interface EmotionCapitalViewProps {
   data: MarketOverviewPayload;
@@ -77,6 +78,14 @@ export function EmotionCapitalView({ data }: EmotionCapitalViewProps) {
           </div>
         </section>
       </div>
+
+      {/* Section 1.5: Institutional Futures Long/Short Positions & 4-Tier Capital Flow */}
+      {(data.decisionInsights?.institutionalFutures || data.decisionInsights?.capitalFlowStructure) && (
+        <FuturesCapitalFlowPanel
+          futures={data.decisionInsights.institutionalFutures}
+          capitalFlow={data.decisionInsights.capitalFlowStructure}
+        />
+      )}
 
       {/* Section 2: All 8 Core Indices Sentiment Diagnosis Table */}
       <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">

@@ -938,6 +938,41 @@ export function buildDingTalkMarkdown(
       `- **${sr.growthName}/${sr.dividendName}比值顶底**：**${sr.currentRatio.toFixed(3)}**（${sr.percentileAll.toFixed(0)}%分位 / Z=${sr.zScoreAll >= 0 ? '+' : ''}${sr.zScoreAll.toFixed(2)}σ）→ **${sr.stageLabel} · ${sr.predictionLabel}**${t60 && t60.sampleCount > 0 ? `（历史同类T+60成长跑赢率 ${t60.ratioUpWinRatePct.toFixed(0)}%）` : ''}`
     );
   }
+  if (di?.bottomChecklist) {
+    const bc = di.bottomChecklist;
+    const wl = bc.weeklyMainlines;
+    flowLines.push(
+      `- **历史底部清单（成熟度 ${bc.maturityPct}% · ${bc.stageLabel}）**：已满足 ${bc.metCount}/${bc.totalEvaluated} 项 ｜ ${bc.metSummary} ${bc.missingSummary}`
+    );
+    flowLines.push(
+      `- **周度锁定牛市主线（${wl.weekKey}，锁至 ${wl.lockExpiresAt}）**：${wl.mainlines.slice(0, 3).map((m) => `${m.rank}.${m.name}`).join(' · ')}`
+    );
+  }
+  if (di?.institutionalFutures && di.institutionalFutures.dataSource === 'fuyao_live') {
+    const ft = di.institutionalFutures;
+    const vText = ft.varieties
+      .map((v) => `${v.varietyCode}${v.netChange >= 0 ? '+' : ''}${v.netChange}`)
+      .join(' / ');
+    flowLines.push(
+      `- **期指机构净持仓（${ft.tradeDate}）**：合计净 **${ft.totalNet >= 0 ? '+' : ''}${ft.totalNet}手**（较前日 **${ft.totalNetChange >= 0 ? '+' : ''}${ft.totalNetChange}手** · ${ft.biasLabel}）｜ ${vText}`
+    );
+  }
+  if (di?.capitalFlowStructure) {
+    const cf = di.capitalFlowStructure;
+    const mt = cf.marketTiers;
+    if (cf.dataSource === 'eastmoney_live') {
+      const bmSec = cf.bigMoneySectors.slice(0, 2).map((s) => `${s.name}(+${s.mainNetYi}亿)`).join('、');
+      const rtSec = cf.retailInflowSectors.slice(0, 2).map((s) => `${s.name}(+${s.smallNetYi ?? 0}亿)`).join('、');
+      flowLines.push(
+        `- **四维资金结构（${cf.tradeDate}）**：主力 **${mt.mainNetYi >= 0 ? '+' : ''}${mt.mainNetYi}亿**（超大单 ${mt.superBigNetYi >= 0 ? '+' : ''}${mt.superBigNetYi}亿 / 大单 ${mt.bigNetYi >= 0 ? '+' : ''}${mt.bigNetYi}亿）｜ 散户小单 **${mt.smallNetYi >= 0 ? '+' : ''}${mt.smallNetYi}亿** ｜ 机构龙虎榜 ${mt.orgLhbNetYi >= 0 ? '+' : ''}${mt.orgLhbNetYi}亿`
+      );
+      if (bmSec || rtSec) {
+        flowLines.push(
+          `- **大额vs散户板块**：大额流入 ${bmSec || '—'} ｜ 散户接盘 ${rtSec || '—'}`
+        );
+      }
+    }
+  }
 
   return [
     `### ${title}`,

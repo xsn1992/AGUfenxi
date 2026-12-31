@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDouyinBottomFundsSvg,
   buildDouyinConceptsSvg,
   buildDouyinDeepRadarSvg,
   buildDouyinLongPosterSvg,
@@ -33,16 +34,17 @@ test('sanitizeDouyinText rewrites risky finance terms into neutral reader-friend
   assert.ok(safe.includes('上沿参考'));
 });
 
-test('all 7 Douyin 3:4 vertical SVG cards satisfy full content parity, branding, and OCR compliance', () => {
+test('all 8 Douyin 3:4 vertical SVG cards satisfy full content parity, branding, and OCR compliance', () => {
   const payload = buildMarketOverview(buildSeedMarketInput());
   const cards = [
-    { name: 'overview', svg: buildDouyinOverviewSvg(payload), mustInclude: ['八大核心指数', '连板最高高度', '封板率', '综合参考水位'] },
-    { name: 'sentiment', svg: buildDouyinSentimentSvg(payload), mustInclude: ['五维情绪温度拆解', '连板梯队', '情景推演'] },
-    { name: 'sectors', svg: buildDouyinSectorsSvg(payload), mustInclude: ['TOP 10', '走弱观察行业', '资金净额'] },
-    { name: 'concepts', svg: buildDouyinConceptsSvg(payload), mustInclude: ['热点概念题材', '炸板分歧回落统计', '异动催化热词'] },
-    { name: 'positions', svg: buildDouyinPositionsSvg(payload), mustInclude: ['60 日量价通道', '五档点位温度分布', '量比', '20日成本重心', '综合参考水位'] },
-    { name: 'deep', svg: buildDouyinDeepRadarSvg(payload), mustInclude: ['行业近 3/5 日量价资金流斜率', '领涨方向前排分歧与低位扩散雷达', '历史相似盘面匹配统计'] },
-    { name: 'ratio', svg: buildDouyinStyleRatioSvg(payload), mustInclude: ['创业板 / 红利低波', '历史比值'] },
+    { name: 'overview', svg: buildDouyinOverviewSvg(payload), mustInclude: ['八大核心指数', '连板最高高度', '封板率', '综合参考水位', 'DOUYIN 01 / 08'] },
+    { name: 'sentiment', svg: buildDouyinSentimentSvg(payload), mustInclude: ['五维情绪温度拆解', '连板梯队', '情景推演', 'DOUYIN 02 / 08'] },
+    { name: 'sectors', svg: buildDouyinSectorsSvg(payload), mustInclude: ['TOP 10', '走弱观察行业', '资金净额', 'DOUYIN 03 / 08'] },
+    { name: 'concepts', svg: buildDouyinConceptsSvg(payload), mustInclude: ['热点概念题材', '炸板分歧回落统计', '异动催化热词', 'DOUYIN 04 / 08'] },
+    { name: 'positions', svg: buildDouyinPositionsSvg(payload), mustInclude: ['60 日量价通道', '五档点位温度分布', '量比', '20日成本重心', '综合参考水位', 'DOUYIN 05 / 08'] },
+    { name: 'deep', svg: buildDouyinDeepRadarSvg(payload), mustInclude: ['行业近 3/5 日量价资金流斜率', '领涨方向前排分歧与低位扩散雷达', '历史相似盘面匹配统计', 'DOUYIN 06 / 08'] },
+    { name: 'ratio', svg: buildDouyinStyleRatioSvg(payload), mustInclude: ['创业板 / 红利低波', '历史比值', 'DOUYIN 07 / 08'] },
+    { name: 'funds', svg: buildDouyinBottomFundsSvg(payload), mustInclude: ['历次低位规律指标清单', '股指期货多空持仓与变化', '四维资金流向', 'DOUYIN 08 / 08'] },
   ];
 
   for (const card of cards) {
@@ -60,7 +62,7 @@ test('all 7 Douyin 3:4 vertical SVG cards satisfy full content parity, branding,
   }
 });
 
-test('buildDouyinLongPosterSvg stitches all 7 sections with single unified header/footer and passes OCR compliance', () => {
+test('buildDouyinLongPosterSvg stitches all 8 sections with single unified header/footer and passes OCR compliance', () => {
   const payload = buildMarketOverview(buildSeedMarketInput());
   const poster = buildDouyinLongPosterSvg(payload);
 
@@ -70,9 +72,9 @@ test('buildDouyinLongPosterSvg stitches all 7 sections with single unified heade
   assert.equal(poster.split(HEADER_COPYRIGHT).length - 1, 1, 'should have exactly one top copyright header');
   assert.equal(poster.split(HEADER_SOURCE).length - 1, 1, 'should have exactly one data source header');
   assert.equal(poster.split(FOOTER_TEXT).length - 1, 1, 'should have exactly one bottom disclaimer footer');
-  assert.ok(poster.includes('DOUYIN POSTER · 7 IN 1'));
+  assert.ok(poster.includes('DOUYIN POSTER · 8 IN 1'));
   assert.ok(poster.includes('综合参考'));
-  for (const tag of ['01', '02', '03', '04', '05', '06', '07']) {
+  for (const tag of ['01', '02', '03', '04', '05', '06', '07', '08']) {
     assert.ok(poster.includes(`<!-- Section ${tag} Divider -->`), `missing section ${tag} divider`);
     assert.ok(poster.includes(`<!-- Section ${tag} Body -->`), `missing section ${tag} body`);
   }

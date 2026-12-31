@@ -78,6 +78,7 @@ async function resolveWarmCdnBase(ghRepo: string, commitSha: string): Promise<st
     'latest-positions.png',
     'latest-deep.png',
     'latest-ratio.png',
+    'latest-funds.png',
     'latest-douyin-poster.png',
   ];
   for (const host of hosts) {
@@ -142,7 +143,7 @@ async function main() {
     }
   }
 
-  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath, deepPath, ratioPath }, douyinPoster] =
+  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath, deepPath, ratioPath, fundsPath }, douyinPoster] =
     await Promise.all([
       renderAllReportCharts(overview, true),
       renderDouyinPosterPng(overview, true),
@@ -177,7 +178,8 @@ async function main() {
     console.log(`- 顶底定位与仓位分布图: ${positionsPath} (${fs.statSync(positionsPath).size} bytes)`);
     console.log(`- 深度决策雷达图: ${deepPath} (${fs.statSync(deepPath).size} bytes)`);
     console.log(`- 创业板/红利低波比值顶底图: ${ratioPath} (${fs.statSync(ratioPath).size} bytes)`);
-    console.log(`- 抖音7合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
+    console.log(`- 底部清单/主线/期指与四维资金图: ${fundsPath} (${fs.statSync(fundsPath).size} bytes)`);
+    console.log(`- 抖音8合1高清竖版长图: ${douyinPoster.filePath} (${fs.statSync(douyinPoster.filePath).size} bytes)`);
     const douyinCopy = sanitizeDouyinCopy(report.douyinSummary200 || buildDouyinSummary200(overview));
     const hasKw = report.dingtalkMarkdown.includes(keyword) || report.headline.includes(keyword);
     const dyHasKw = douyinCopy.includes(keyword);
@@ -194,7 +196,8 @@ async function main() {
     { label: '顶底定位与仓位分布', filePath: positionsPath, remoteFile: 'latest-positions.png' },
     { label: '深度决策雷达（资金斜率·背离补涨·相似胜率）', filePath: deepPath, remoteFile: 'latest-deep.png' },
     { label: '创业板/红利低波历史比值顶底预测', filePath: ratioPath, remoteFile: 'latest-ratio.png' },
-    { label: '抖音7合1高清竖版长图', filePath: douyinPoster.filePath, remoteFile: 'latest-douyin-poster.png' },
+    { label: '底部指标清单·周度主线·期指与四维资金', filePath: fundsPath, remoteFile: 'latest-funds.png' },
+    { label: '抖音8合1高清竖版长图', filePath: douyinPoster.filePath, remoteFile: 'latest-douyin-poster.png' },
   ];
 
   const appKey = process.env.DINGTALK_APP_KEY?.trim() || '';
@@ -236,6 +239,7 @@ async function main() {
     fs.copyFileSync(positionsPath, path.join(pubDir, 'latest-positions.png'));
     fs.copyFileSync(deepPath, path.join(pubDir, 'latest-deep.png'));
     fs.copyFileSync(ratioPath, path.join(pubDir, 'latest-ratio.png'));
+    fs.copyFileSync(fundsPath, path.join(pubDir, 'latest-funds.png'));
     fs.copyFileSync(douyinPoster.filePath, path.join(pubDir, 'latest-douyin-poster.png'));
 
     try {
@@ -250,6 +254,7 @@ async function main() {
         'daily-charts/latest-positions.png',
         'daily-charts/latest-deep.png',
         'daily-charts/latest-ratio.png',
+        'daily-charts/latest-funds.png',
         'daily-charts/latest-douyin-poster.png',
       ]);
 
@@ -343,13 +348,13 @@ async function main() {
       },
       {
         title: `${overview.tradeDate} ${keyword}图解（3/4）`,
-        heading: `### ${overview.tradeDate} ${keyword}图解（3/4：深度雷达 · 创业板/红利低波比值）`,
-        items: chartItems.slice(5, 7),
+        heading: `### ${overview.tradeDate} ${keyword}图解（3/4：深度雷达 · 创业板/红利低波比值 · 底部清单/期指/四维资金）`,
+        items: chartItems.slice(5, 8),
       },
       {
         title: `${overview.tradeDate} ${keyword}抖音竖版长图（4/4）`,
-        heading: `### ${overview.tradeDate} ${keyword}抖音 7 合 1 高清竖版合图长海报`,
-        items: chartItems.slice(7),
+        heading: `### ${overview.tradeDate} ${keyword}抖音 8 合 1 高清竖版合图长海报`,
+        items: chartItems.slice(8),
       },
     ];
 

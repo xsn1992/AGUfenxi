@@ -15,7 +15,8 @@ export type DouyinChartKind =
   | 'concepts'
   | 'positions'
   | 'deep'
-  | 'ratio';
+  | 'ratio'
+  | 'funds';
 
 /**
  * Terms that Douyin OCR / financial-compliance review commonly flags or throttles.
@@ -376,7 +377,7 @@ export function buildDouyinOverviewSvg(payload: MarketOverviewPayload): string {
     title: `A股收盘数据全景 · ${shortDateCn(tradeDate)}`,
     rightTop: `${marketSentiment.score} 分`,
     rightBottom: `市场温度：${marketSentiment.label}`,
-    pageTag: 'DOUYIN 01 / 07',
+    pageTag: 'DOUYIN 01 / 08',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -537,7 +538,7 @@ export function buildDouyinSentimentSvg(payload: MarketOverviewPayload): string 
     title: '市场情绪温度与连板梯队',
     rightTop: `${marketSentiment.score} 分`,
     rightBottom: `${marketSentiment.label}${payload.decisionInsights?.emotionCycle ? ` · 周期:${payload.decisionInsights.emotionCycle.phaseLabel}` : ''} · ${shortDateCn(tradeDate)}`,
-    pageTag: 'DOUYIN 02 / 07',
+    pageTag: 'DOUYIN 02 / 08',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -657,7 +658,7 @@ export function buildDouyinSectorsSvg(payload: MarketOverviewPayload): string {
     title: '行业板块五维活跃度评分',
     rightTop: shortDateCn(tradeDate),
     rightBottom: `共统计 ${sectors.length} 个行业板块${payload.decisionInsights?.sectorRotation?.crowdedSectors?.[0] ? ` · 活跃集中:${trunc(payload.decisionInsights.sectorRotation.crowdedSectors[0], 6)}` : ''}`,
-    pageTag: 'DOUYIN 03 / 07',
+    pageTag: 'DOUYIN 03 / 08',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -793,7 +794,7 @@ export function buildDouyinConceptsSvg(payload: MarketOverviewPayload): string {
     title: '概念题材热度与分歧监控',
     rightTop: safeRisk,
     rightBottom: `热点 ${concepts.length} 个 · ${shortDateCn(tradeDate)}`,
-    pageTag: 'DOUYIN 04 / 07',
+    pageTag: 'DOUYIN 04 / 08',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -977,7 +978,7 @@ export function buildDouyinPositionsSvg(payload: MarketOverviewPayload): string 
     title: '八大指数位置区与量价观察',
     rightTop: `温度 ${topBottom.overallRiskScore}/100`,
     rightBottom: `${overallSafeLabel} · 均量比${topBottom.overallVolumeRatio.toFixed(2)}`,
-    pageTag: 'DOUYIN 05 / 07',
+    pageTag: 'DOUYIN 05 / 08',
   });
 
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -1112,7 +1113,7 @@ export function buildDouyinDeepRadarSvg(payload: MarketOverviewPayload): string 
     title: `深度数据雷达 · ${shortDateCn(tradeDate)}`,
     rightTop: safeAnalogBias(analog?.bias || 'neutral'),
     rightBottom: `覆盖${flows?.historyCount ?? 0}行业 · 相似${analog?.matchCount ?? 0}日`,
-    pageTag: 'DOUYIN 06 / 07',
+    pageTag: 'DOUYIN 06 / 08',
   });
 
   // Panel 1: Multi-day directional flow slopes (y=156..518)
@@ -1323,7 +1324,7 @@ export function buildDouyinStyleRatioSvg(payload: MarketOverviewPayload): string
     rightBottom: sr
       ? sanitizeDouyinText(`比值 ${sr.currentRatio.toFixed(3)} · ${sr.stageLabel}`)
       : '多年度数据待同步',
-    pageTag: 'DOUYIN 07 / 07',
+    pageTag: 'DOUYIN 07 / 08',
   });
 
   if (!sr || sr.series.length < 2) {
@@ -1461,6 +1462,240 @@ export function buildDouyinStyleRatioSvg(payload: MarketOverviewPayload): string
 </svg>`;
 }
 
+function fmtSignedIntDy(val: number | null | undefined): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  const r = Math.round(val);
+  return `${r > 0 ? '+' : ''}${r}`;
+}
+
+function fmtSignedYiDy(val: number | null | undefined): string {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return '—';
+  const sign = val > 0 ? '+' : val < 0 ? '-' : '';
+  const abs = Math.abs(val);
+  return `${sign}${abs >= 100 ? abs.toFixed(0) : abs.toFixed(1)}亿`;
+}
+
+/**
+ * Douyin Card 8 (1080 x 1440, 3:4): 底部指标 · 周度方向 · 期指持仓与四维资金统计
+ * Zero stock names/codes, strictly neutral OCR-safe phrasing.
+ */
+export function buildDouyinBottomFundsSvg(payload: MarketOverviewPayload): string {
+  const { tradeDate, decisionInsights } = payload;
+  const bc = decisionInsights?.bottomChecklist;
+  const fut = decisionInsights?.institutionalFutures;
+  const cf = decisionInsights?.capitalFlowStructure;
+  const weekPlan = bc?.weeklyMainlines;
+
+  const maturityPct = bc ? Math.max(0, Math.min(100, Math.round(bc.maturityPct))) : 0;
+  const maturityColor = maturityPct >= 70 ? '#0E7C5A' : maturityPct >= 45 ? '#D97706' : '#C81E1E';
+  const safeBcStage = sanitizeDouyinText(bc?.stageLabel || '阶段观察');
+
+  const chrome = buildChrome({
+    title: `低位清单 · 期指持仓与资金流向`,
+    rightTop: `成熟度 ${maturityPct}%`,
+    rightBottom: `${safeBcStage}${weekPlan ? ` · 周锁${weekPlan.weekKey}` : ''} · ${shortDateCn(tradeDate)}`,
+    pageTag: 'DOUYIN 08 / 08',
+  });
+
+  // Panel 1: Bottom checklist + weekly locked mainlines (y=152..694)
+  const items = (bc?.indicators || []).slice(0, 8);
+  const checkRows =
+    items.length > 0
+      ? items
+          .map((item, idx) => {
+            const col = idx % 2;
+            const row = Math.floor(idx / 2);
+            const cx = 72 + col * 476;
+            const cy = 266 + row * 48;
+            const stCol =
+              item.status === 'met'
+                ? '#0E7C5A'
+                : item.status === 'partial'
+                  ? '#D97706'
+                  : item.status === 'unmet'
+                    ? '#C81E1E'
+                    : '#64748B';
+            const stBg =
+              item.status === 'met'
+                ? '#F0FDF4'
+                : item.status === 'partial'
+                  ? '#FFFBEB'
+                  : item.status === 'unmet'
+                    ? '#FEF2F2'
+                    : '#F1F5F9';
+            const safeName = trunc(sanitizeDouyinText(item.name), 10);
+            const safeRead = trunc(sanitizeDouyinText(item.currentReading), 15);
+            return `
+              <rect x="${cx}" y="${cy}" width="460" height="40" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="0.9"/>
+              <rect x="${cx + 8}" y="${cy + 9}" width="62" height="22" rx="5" fill="${stBg}"/>
+              <text x="${cx + 39}" y="${cy + 25}" text-anchor="middle" font-family="${FONT_SANS}" font-size="12" font-weight="700" fill="${stCol}">${escapeXml(item.statusLabel)}</text>
+              <text x="${cx + 78}" y="${cy + 25}" font-family="${FONT_SANS}" font-size="14" font-weight="600" fill="#0F172A">${escapeXml(safeName)}</text>
+              <text x="${cx + 448}" y="${cy + 25}" text-anchor="end" font-family="${FONT_MONO}" font-size="12" fill="#475569">${escapeXml(safeRead)}</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="540" y="340" text-anchor="middle" font-family="${FONT_SANS}" font-size="17" fill="#94A3B8">待同步历史周期观察数据</text>`;
+
+  const mainlines = (weekPlan?.mainlines || []).slice(0, 5);
+  const mlRows =
+    mainlines.length > 0
+      ? mainlines
+          .map((m, idx) => {
+            const ry = 514 + idx * 36;
+            const safeTitle = trunc(sanitizeDouyinText(m.name), 17);
+            const safeStage = sanitizeDouyinText(
+              m.stageLabel.replace('压舱石底仓', '稳健压舱')
+            );
+            const safeSec = trunc(sanitizeDouyinText(m.linkedSectors.slice(0, 3).join('/')), 18);
+            return `
+              <line x1="72" y1="${ry + 24}" x2="1008" y2="${ry + 24}" stroke="#F1F5F9" stroke-width="1"/>
+              <rect x="72" y="${ry - 3}" width="24" height="22" rx="5" fill="#0F172A"/>
+              <text x="84" y="${ry + 13}" text-anchor="middle" font-family="${FONT_MONO}" font-size="12.5" font-weight="700" fill="#FDE68A">${m.rank}</text>
+              <text x="108" y="${ry + 13}" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#0F172A">${escapeXml(safeTitle)}</text>
+              <text x="416" y="${ry + 13}" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">${escapeXml(safeSec)}</text>
+              <rect x="824" y="${ry - 4}" width="112" height="24" rx="5" fill="#EFF6FF"/>
+              <text x="880" y="${ry + 13}" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" font-weight="600" fill="#1D4ED8">${escapeXml(safeStage)}</text>
+              <text x="1008" y="${ry + 13}" text-anchor="end" font-family="${FONT_MONO}" font-size="15" font-weight="700" fill="#C81E1E">${m.convictionScore}分</text>
+            `;
+          })
+          .join('\n')
+      : `<text x="540" y="590" text-anchor="middle" font-family="${FONT_SANS}" font-size="16" fill="#94A3B8">待生成本周锁定观察方向</text>`;
+
+  // Panel 2: Institutional Futures Positions (y=720..988)
+  const varieties = fut?.varieties || [];
+  const futBias = sanitizeDouyinText(fut?.biasLabel || '暂无实盘数据');
+  const futColor = (v: number) => (v > 0 ? '#C81E1E' : v < 0 ? '#0E7C5A' : '#475569');
+  const futRows =
+    fut && fut.dataSource === 'fuyao_live' && varieties.length > 0
+      ? varieties
+          .slice(0, 4)
+          .map((v, idx) => {
+            const ry = 834 + idx * 36;
+            return `
+              <line x1="72" y1="${ry + 22}" x2="1008" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
+              <text x="72" y="${ry + 12}" font-family="${FONT_MONO}" font-size="16" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
+              <text x="128" y="${ry + 12}" font-family="${FONT_SANS}" font-size="14.5" fill="#475569">${escapeXml(v.indexName)}</text>
+              <text x="396" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="#C81E1E">${Math.round(v.longPosition)}</text>
+              <text x="500" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="${futColor(v.longChange)}">${fmtSignedIntDy(v.longChange)}</text>
+              <text x="646" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="#0E7C5A">${Math.round(v.shortPosition)}</text>
+              <text x="750" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="${futColor(v.shortChange)}">${fmtSignedIntDy(v.shortChange)}</text>
+              <text x="892" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" font-weight="700" fill="${futColor(v.netPosition)}">${fmtSignedIntDy(v.netPosition)}</text>
+              <text x="1008" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" font-weight="700" fill="${futColor(v.netChange)}">${fmtSignedIntDy(v.netChange)}</text>
+            `;
+          })
+          .join('\n')
+      : `<rect x="72" y="828" width="936" height="118" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+         <text x="540" y="882" text-anchor="middle" font-family="${FONT_SANS}" font-size="16" fill="#64748B">股指期货机构席位持仓尚未公布或待同步</text>
+         <text x="540" y="914" text-anchor="middle" font-family="${FONT_SANS}" font-size="13.5" fill="#94A3B8">通常于盘后 17:00 左右发布，不作估算展示</text>`;
+
+  // Panel 3: 4-tier market capital flows & sector comparison (ZERO stock names!) (y=1008..1360)
+  const mt = cf?.marketTiers;
+  const isLhbOnly = mt?.label === '仅龙虎榜可得';
+  const safeTierLabel = sanitizeDouyinText(mt?.label || '数据统计中');
+  const tierCards = [
+    { label: '两市主力净额', val: isLhbOnly ? null : mt?.mainNetYi },
+    { label: '超大单(机构)', val: isLhbOnly ? null : mt?.superBigNetYi },
+    { label: '大单(大户)', val: isLhbOnly ? null : mt?.bigNetYi },
+    { label: '中单资金', val: isLhbOnly ? null : mt?.midNetYi },
+    { label: '小单(散户)', val: isLhbOnly ? null : mt?.smallNetYi },
+  ];
+  const tierCardsSvg = tierCards
+    .map((t, i) => {
+      const tx = 72 + i * 190;
+      const v = typeof t.val === 'number' && Number.isFinite(t.val) ? t.val : null;
+      const c = v === null ? '#64748B' : v > 0 ? '#C81E1E' : v < 0 ? '#0E7C5A' : '#475569';
+      return `
+        <rect x="${tx}" y="1064" width="176" height="72" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1"/>
+        <text x="${tx + 88}" y="1091" text-anchor="middle" font-family="${FONT_SANS}" font-size="13.5" fill="#64748B">${escapeXml(t.label)}</text>
+        <text x="${tx + 88}" y="1122" text-anchor="middle" font-family="${FONT_MONO}" font-size="20" font-weight="700" fill="${c}">${fmtSignedYiDy(v)}</text>
+      `;
+    })
+    .join('');
+
+  const bigSecs = (cf?.bigMoneySectors || []).slice(0, 5);
+  const retSecs = (cf?.retailInflowSectors || []).slice(0, 5);
+  const renderSecRows = (
+    rows: Array<{ name: string; val: number | null; pct: number }>,
+    xL: number,
+    xR: number,
+    color: string
+  ) =>
+    rows.length > 0
+      ? rows
+          .map((s, idx) => {
+            const ry = 1196 + idx * 32;
+            const safeN = trunc(sanitizeDouyinText(s.name), 8);
+            return `
+              <text x="${xL}" y="${ry}" font-family="${FONT_SANS}" font-size="15" font-weight="600" fill="#0F172A">${escapeXml(safeN)}</text>
+              <text x="${xR - 86}" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" font-weight="700" fill="${color}">${fmtSignedYiDy(s.val)}</text>
+              <text x="${xR}" y="${ry}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="${s.pct >= 0 ? '#C81E1E' : '#0E7C5A'}">${s.pct >= 0 ? '+' : ''}${s.pct.toFixed(1)}%</text>
+            `;
+          })
+          .join('')
+      : `<text x="${xL}" y="1230" font-family="${FONT_SANS}" font-size="14.5" fill="#94A3B8">待同步实时板块流向</text>`;
+
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1440" viewBox="0 0 1080 1440">
+  <rect width="1080" height="1440" fill="#F5F6F8"/>
+  ${chrome.top}
+
+  <!-- Panel 1: Historical Bottom Indicators & Weekly-Locked Mainlines -->
+  <rect x="44" y="152" width="992" height="552" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="190" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">历次低位规律指标清单（8 维对照统计）</text>
+  <text x="1008" y="190" text-anchor="end" font-family="${FONT_MONO}" font-size="15.5" font-weight="700" fill="${maturityColor}">满足 ${bc?.metCount ?? 0} · 部分 ${bc?.partialCount ?? 0} · 未满 ${bc?.unmetCount ?? 0}</text>
+  <rect x="72" y="206" width="936" height="14" rx="7" fill="#E2E8F0"/>
+  <rect x="72" y="206" width="${Math.max(12, (maturityPct / 100) * 936).toFixed(1)}" height="14" rx="7" fill="${maturityColor}"/>
+  <text x="72" y="246" font-family="${FONT_SANS}" font-size="13.5" fill="#334155">已满足：${escapeXml(trunc(sanitizeDouyinText((bc?.metSummary || '暂无').replace(/^已满足\s*\d+\s*项[：:]/, '').replace(/[。；]$/, '')), 29))}  ·  仍欠缺：${escapeXml(trunc(sanitizeDouyinText((bc?.missingSummary || '暂无').replace(/^仍欠缺(?:\/待巩固)?[：:]/, '').replace(/[。；]$/, '')), 29))}</text>
+  ${checkRows}
+
+  <line x1="72" y1="466" x2="1008" y2="466" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="72" y="496" font-family="${FONT_SANS}" font-size="19" font-weight="700" fill="#0F172A">后续周期关注方向（按周锁定 ≥7 天不变）</text>
+  <text x="1008" y="496" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#B45309">${weekPlan ? escapeXml(`周锁 ${weekPlan.weekKey} · 至 ${weekPlan.lockExpiresAt}`) : '周度锁定'}</text>
+  ${mlRows}
+
+  <!-- Panel 2: Institutional Index Futures -->
+  <rect x="44" y="720" width="992" height="270" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="758" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">机构股指期货多空持仓与变化（IF / IH / IC / IM）</text>
+  <text x="1008" y="758" text-anchor="end" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="${fut && fut.totalNetChange > 0 ? '#C81E1E' : fut && fut.totalNetChange < 0 ? '#0E7C5A' : '#64748B'}">${escapeXml(futBias)} · ${escapeXml(fut?.tradeDate || tradeDate)}</text>
+  <rect x="72" y="772" width="936" height="32" rx="7" fill="#F8FAFC"/>
+  <text x="86" y="793" font-family="${FONT_SANS}" font-size="14" fill="#475569">四品种合计净持仓：<tspan font-family="${FONT_MONO}" font-weight="700" fill="${fut ? futColor(fut.totalNet) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedIntDy(fut.totalNet) : '—'} 手</tspan>   ·   今日净变化：<tspan font-family="${FONT_MONO}" font-weight="700" fill="${fut ? futColor(fut.totalNetChange) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedIntDy(fut.totalNetChange) : '—'} 手</tspan></text>
+  <text x="72" y="822" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">品种</text>
+  <text x="396" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">多单</text>
+  <text x="500" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">多Δ</text>
+  <text x="646" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">空单</text>
+  <text x="750" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">空Δ</text>
+  <text x="892" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">净持仓</text>
+  <text x="1008" y="822" text-anchor="end" font-family="${FONT_SANS}" font-size="13" font-weight="600" fill="#64748B">净Δ</text>
+  ${futRows}
+
+  <!-- Panel 3: 4-tier Capital Flows (Aggregate Sector Only) -->
+  <rect x="44" y="1008" width="992" height="354" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
+  <text x="72" y="1046" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">主力 · 大户 · 机构 · 散户四维资金流向</text>
+  <text x="1008" y="1046" text-anchor="end" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="${mt && mt.mainNetYi > 0 ? '#C81E1E' : mt && mt.mainNetYi < 0 ? '#0E7C5A' : '#64748B'}">${escapeXml(safeTierLabel)}</text>
+  ${tierCardsSvg}
+
+  <line x1="72" y1="1152" x2="1008" y2="1152" stroke="#E2E8F0" stroke-width="1"/>
+  <text x="72" y="1174" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#C81E1E">大额资金流入居前板块 TOP 5</text>
+  <text x="562" y="1174" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="#D97706">散户小单流入居前板块 TOP 5</text>
+  <line x1="540" y1="1162" x2="540" y2="1340" stroke="#F1F5F9" stroke-width="1.2"/>
+  ${renderSecRows(
+    bigSecs.map((s) => ({ name: s.name, val: s.mainNetYi, pct: s.pctChange })),
+    72,
+    518,
+    '#C81E1E'
+  )}
+  ${renderSecRows(
+    retSecs.map((s) => ({ name: s.name, val: s.smallNetYi, pct: s.pctChange })),
+    562,
+    1008,
+    '#D97706'
+  )}
+  <text x="72" y="1352" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">注：本页仅展示板块级聚合资金统计与期指持仓，不列具体名称。数据日：${escapeXml(tradeDate)}</text>
+
+  ${chrome.bottom}
+</svg>`;
+}
+
 export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOverviewPayload): string {
   switch (kind) {
     case 'overview':
@@ -1477,6 +1712,8 @@ export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOvervie
       return buildDouyinDeepRadarSvg(payload);
     case 'ratio':
       return buildDouyinStyleRatioSvg(payload);
+    case 'funds':
+      return buildDouyinBottomFundsSvg(payload);
   }
 }
 
@@ -1492,7 +1729,7 @@ function extractDouyinSectionBody(svg: string): string {
 }
 
 /**
- * Stitches all 7 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
+ * Stitches all 8 Douyin 3:4 compliant cards into a single seamless high-res vertical poster
  * with one unified top brand header, clean section dividers, and one bottom disclaimer footer.
  */
 export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string {
@@ -1508,6 +1745,11 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
       tag: '07',
       title: `创业板 / ${decisionInsights?.styleRatio?.dividendName || '红利低波'} 历史比值高低位观察`,
       svg: buildDouyinStyleRatioSvg(payload),
+    },
+    {
+      tag: '08',
+      title: '低位清单 · 周度主线 · 期指与四维资金',
+      svg: buildDouyinBottomFundsSvg(payload),
     },
   ];
 
@@ -1567,7 +1809,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <text x="44" y="118" font-family="${FONT_SANS}" font-size="15.5" fill="#94A3B8">${escapeXml(HEADER_SOURCE)}</text>
   <text x="1036" y="58" text-anchor="end" font-family="${FONT_MONO}" font-size="34" font-weight="700" fill="#FFFFFF">${marketSentiment.score} 分</text>
   <text x="1036" y="92" text-anchor="end" font-family="${FONT_SANS}" font-size="16" fill="#CBD5E1">${escapeXml(rightMeta)}</text>
-  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${pm ? `综合参考 ${escapeXml(pm.band)} · ` : ''}${escapeXml(tradeDate)} · 7合1高清竖版长图</text>
+  <text x="1036" y="120" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="#94A3B8">${pm ? `综合参考 ${escapeXml(pm.band)} · ` : ''}${escapeXml(tradeDate)} · 8合1高清竖版长图</text>
 
   ${renderedSections}
 
@@ -1575,7 +1817,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
   <g transform="translate(0, ${footerY})">
     <line x1="44" y1="18" x2="1036" y2="18" stroke="#CBD5E1" stroke-width="1.2"/>
     <text x="44" y="54" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#475569">${escapeXml(FOOTER_TEXT)}</text>
-    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 7 IN 1</text>
+    <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 8 IN 1</text>
   </g>
 </svg>`;
 }
