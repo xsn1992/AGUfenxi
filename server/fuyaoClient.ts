@@ -39,6 +39,7 @@ import {
   computeMoneyFlowSlopes,
 } from '../src/lib/deepDecisionEngine';
 import { computeGrowthDividendRatio } from '../src/lib/styleRatioEngine';
+import { buildTradeExecutionPlan } from '../src/lib/tradePlanEngine';
 import {
   evaluateBottomChecklist,
   type MarginSnapshotInput,
@@ -908,6 +909,9 @@ function finalizeOverview(
       smartMoney: payload.decisionInsights.smartMoney,
       historicalAnalogs: payload.decisionInsights.historicalAnalogs,
     });
+
+    // Strictly internal post-market execution plan (never included in Douyin combined poster or 200-char copy)
+    payload.decisionInsights.tradePlan = buildTradeExecutionPlan(payload);
   }
   return payload;
 }

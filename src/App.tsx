@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
+  Target,
   BarChart3,
   Activity,
   Compass,
@@ -23,11 +24,13 @@ import { EmotionCapitalView } from './components/EmotionCapitalView';
 import { ReportForecastView } from './components/ReportForecastView';
 import { SchedulerDingTalkView } from './components/SchedulerDingTalkView';
 import { TopBottomPositionView } from './components/TopBottomPositionView';
+import { TradePlanView } from './components/TradePlanView';
 
-type TabKey = 'overview' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk';
+type TabKey = 'overview' | 'plan' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: '收盘总览', icon: LayoutDashboard },
+  { key: 'plan', label: '决策执行', icon: Target },
   { key: 'sectors', label: '板块评分', icon: BarChart3 },
   { key: 'emotion', label: '情绪与资金', icon: Activity },
   { key: 'positions', label: '顶底与仓位', icon: Compass },
@@ -37,6 +40,7 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] 
 
 const TAB_TITLES: Record<TabKey, string> = {
   overview: '收盘量化总览',
+  plan: '次日交易执行方案（私阅 · 不入抖音合图）',
   sectors: '行业板块五维量化评分',
   emotion: '指数情绪打分与短线资金生态',
   positions: '顶底量化定位与阶梯仓位分布',
@@ -349,6 +353,9 @@ export default function App() {
                   onSelectSector={handleSelectSector}
                   onNavigate={setActiveTab}
                 />
+              )}
+              {activeTab === 'plan' && (
+                <TradePlanView plan={market.decisionInsights?.tradePlan} />
               )}
               {activeTab === 'sectors' && (
                 <SectorsView

@@ -12,6 +12,7 @@ import {
   evaluateTradingDayPushGuard,
   sanitizeDouyinCopy,
 } from '../src/lib/quantEngine';
+import { buildTradePlanDingTalkMarkdown } from '../src/lib/tradePlanEngine';
 
 function git(args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -335,6 +336,29 @@ async function main() {
     }
   } else {
     console.log(`抖音独立文案推送成功 (${Array.from(douyinCopy).length}/200字)`);
+  }
+
+  // Send standalone private post-market execution plan (strictly excluded from Douyin poster & Douyin copy).
+  const tradePlan = overview.decisionInsights?.tradePlan;
+  if (tradePlan) {
+    await sleep(1200);
+    const planTitle = `【私阅执行卡·勿发抖音】${overview.tradeDate} ${keyword}次日决策方案`;
+    const planMd = buildTradePlanDingTalkMarkdown(tradePlan, keyword);
+    const planRes = await sendDingTalkMarkdown({
+      webhookUrl: webhookUrl!,
+      keyword,
+      title: planTitle,
+      markdown: planMd,
+    });
+    if (!planRes.ok) {
+      if (planRes.ambiguousDelivery) {
+        console.warn(`::warning::私阅执行卡 -> ${planRes.message}`);
+      } else {
+        console.warn(`::warning::私阅执行卡发送异常 -> ${planRes.message}`);
+      }
+    } else {
+      console.log(`私阅执行卡推送成功: ${planTitle} (基准仓位 ${tradePlan.allocation.centerPct}%)`);
+    }
   }
 
   // Send inline charts in 4 small batches (3 + 2 + 2 + 1 long vertical poster) so DingTalk

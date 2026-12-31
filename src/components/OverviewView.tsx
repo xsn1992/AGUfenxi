@@ -5,7 +5,7 @@ import { getPctColorClass, getSentimentTone, SentimentGauge, SparklineChart } fr
 interface OverviewViewProps {
   data: MarketOverviewPayload;
   onSelectSector: (sector: SectorScore) => void;
-  onNavigate: (tab: 'overview' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk') => void;
+  onNavigate: (tab: 'overview' | 'plan' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk') => void;
 }
 
 export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewProps) {
@@ -69,11 +69,18 @@ export function OverviewView({ data, onSelectSector, onNavigate }: OverviewViewP
             <div className="pt-1 flex flex-wrap items-center gap-4">
               <button
                 type="button"
-                onClick={() => onNavigate('report')}
-                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F172A] underline underline-offset-4 hover:text-[#C81E1E] transition-colors cursor-pointer"
+                onClick={() => onNavigate('plan')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#C81E1E] underline underline-offset-4 hover:text-[#991B1B] transition-colors cursor-pointer"
               >
-                查看深度复盘与500字推送稿
+                查看次日交易执行方案
                 <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('report')}
+                className="inline-flex items-center gap-1.5 text-sm font-medium text-[#0F172A] hover:text-[#C81E1E] transition-colors cursor-pointer"
+              >
+                深度复盘稿
               </button>
               <button
                 type="button"

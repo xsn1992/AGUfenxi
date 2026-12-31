@@ -907,6 +907,97 @@ export interface MarketCapitalFlowPayload {
   retailInflowStocks: EntityCapitalFlowItem[];
 }
 
+export interface TradePlanAllocation {
+  totalBand: string;
+  centerPct: number;
+  riskCapPct: number;
+  basePositionPct: number;
+  tacticalPct: number;
+  cashPct: number;
+  singleStockMaxPct: number;
+  singleSectorMaxPct: number;
+  entryRhythm: string;
+  formulaNote: string;
+}
+
+export interface TradePlanSampleStock {
+  code: string;
+  name: string;
+  pctChange: number | null;
+  tag: string;
+  note: string;
+}
+
+export interface TradePlanPick {
+  rank: number;
+  role: '主线核心' | '低位补涨' | '防守对冲';
+  sectorName: string;
+  sectorScore: number;
+  targetWeightPct: number;
+  suggestedStyle: string;
+  entryCondition: string;
+  invalidCondition: string;
+  takeProfitPctText: string;
+  stopLossPctText: string;
+  riskRewardRatio: string;
+  holdingPeriod: string;
+  logicSummary: string;
+  logicTags: string[];
+  sampleStocks: TradePlanSampleStock[];
+}
+
+export interface TradePlanRuleItem {
+  trigger: string;
+  action: string;
+  basis: string;
+}
+
+export interface TradePlanAvoidItem {
+  name: string;
+  kind: '板块' | '个股';
+  reason: string;
+}
+
+export interface TradePlanLogicPillar {
+  dimension: string;
+  verdict: string;
+  tone: 'bull' | 'neutral' | 'bear';
+  detail: string;
+}
+
+export interface TradePlanScenario {
+  openType: '高开一致性' | '平开良性震荡' | '低开分歧承压';
+  trigger: string;
+  execution: string;
+  positionAction: string;
+}
+
+export interface TradePlanHoldingCycle {
+  label: '1–3 日超短博弈' | '3–8 日波段轮动' | '1–4 周趋势主线' | '分批左侧潜伏';
+  rangeDaysText: string;
+  regimeReason: string;
+  recheckTiming: string;
+}
+
+export interface TradePlanPayload {
+  tradeDate: string;
+  nextSessionHint: string;
+  actionStance: '积极进攻' | '轻指数重主线' | '分批试错' | '防守控仓';
+  stanceSummary: string;
+  allocation: TradePlanAllocation;
+  holdingCycle: TradePlanHoldingCycle;
+  expectedGainPct: number;
+  maxStopLossPct: number;
+  portfolioRiskReward: string;
+  picks: TradePlanPick[];
+  avoidList: TradePlanAvoidItem[];
+  takeProfitRules: TradePlanRuleItem[];
+  stopLossRules: TradePlanRuleItem[];
+  logicPillars: TradePlanLogicPillar[];
+  nextDayScenarios: TradePlanScenario[];
+  complianceNotice: string;
+}
+
 export interface DecisionInsightsPayload {
   backtest: SignalBacktestSummary;
   consensus: CrossIndexConsensus;
@@ -929,6 +1020,7 @@ export interface DecisionInsightsPayload {
   bottomChecklist?: BottomChecklistPayload;
   institutionalFutures?: InstitutionalFuturesPayload;
   capitalFlowStructure?: MarketCapitalFlowPayload;
+  tradePlan?: TradePlanPayload;
 }
 
 export interface MarketOverviewPayload {
