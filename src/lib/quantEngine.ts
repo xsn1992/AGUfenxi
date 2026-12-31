@@ -951,7 +951,7 @@ export function buildDingTalkMarkdown(
   if (di?.institutionalFutures && di.institutionalFutures.dataSource === 'fuyao_live') {
     const ft = di.institutionalFutures;
     const vText = ft.varieties
-      .map((v) => `${v.varietyCode}${v.netChange >= 0 ? '+' : ''}${v.netChange}`)
+      .map((v) => `${v.indexName}期指(${v.varietyCode})${v.netChange >= 0 ? '+' : ''}${v.netChange}`)
       .join(' / ');
     flowLines.push(
       `- **期指机构净持仓（${ft.tradeDate}）**：合计净 **${ft.totalNet >= 0 ? '+' : ''}${ft.totalNet}手**（较前日 **${ft.totalNetChange >= 0 ? '+' : ''}${ft.totalNetChange}手** · ${ft.biasLabel}）｜ ${vText}`

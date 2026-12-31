@@ -132,7 +132,7 @@ export function FuturesCapitalFlowPanel({ futures, capitalFlow }: FuturesCapital
             <div className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 <h3 className="text-sm font-semibold text-slate-900">
-                  机构今日股指期货多空持仓与变化（IF / IH / IC / IM）
+                  机构今日股指期货多空持仓与变化（沪深300 IF / 上证50 IH / 中证500 IC / 中证1000 IM）
                 </h3>
                 <span
                   className={`px-2 py-0.5 text-[11px] font-semibold rounded-sm border ${
@@ -172,7 +172,7 @@ export function FuturesCapitalFlowPanel({ futures, capitalFlow }: FuturesCapital
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold">
-                          {v.varietyCode} · {v.indexName}
+                          {v.varietyName}（{v.varietyCode}）
                         </span>
                         {v.mainChangePct !== null && (
                           <span
@@ -227,7 +227,7 @@ export function FuturesCapitalFlowPanel({ futures, capitalFlow }: FuturesCapital
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                   <div className="border border-slate-200 rounded-md overflow-hidden">
                     <div className="px-4 py-2.5 bg-[#FEF2F2]/70 border-b border-slate-100 text-xs font-semibold text-[#991B1B]">
-                      {activeVariety.varietyCode} 多头持仓 TOP 5 机构席位
+                      {activeVariety.varietyName}（{activeVariety.varietyCode}）多头持仓 TOP 5 机构席位
                     </div>
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 text-[10.5px] text-slate-500 border-b border-slate-100">
@@ -261,7 +261,7 @@ export function FuturesCapitalFlowPanel({ futures, capitalFlow }: FuturesCapital
 
                   <div className="border border-slate-200 rounded-md overflow-hidden">
                     <div className="px-4 py-2.5 bg-[#F0FDF4]/80 border-b border-slate-100 text-xs font-semibold text-[#065F46]">
-                      {activeVariety.varietyCode} 空头持仓 TOP 5 机构席位
+                      {activeVariety.varietyName}（{activeVariety.varietyCode}）空头持仓 TOP 5 机构席位
                     </div>
                     <table className="w-full text-xs">
                       <thead className="bg-slate-50 text-[10.5px] text-slate-500 border-b border-slate-100">

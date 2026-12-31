@@ -13,6 +13,32 @@ export function escapeXml(text: string): string {
 }
 
 /**
+ * Overlay a subtle diagonal tiled watermark across an SVG without hurting readability.
+ * On dark headers the dark low-opacity glyphs vanish naturally; on light cards they stay gently visible.
+ */
+export function addWatermarkOverlay(
+  svg: string,
+  text = '深度思考',
+  opacity = 0.055,
+  patternId = 'wm-deepthink'
+): string {
+  const sizeMatch = svg.match(/<svg[^>]*\bwidth="(\d+)"[^>]*\bheight="(\d+)"/);
+  const width = sizeMatch ? sizeMatch[1] : '1200';
+  const height = sizeMatch ? sizeMatch[2] : '960';
+  const safeText = escapeXml(text);
+  const defs = `<defs>
+    <pattern id="${patternId}" width="320" height="210" patternUnits="userSpaceOnUse" patternTransform="rotate(-24)">
+      <text x="16" y="74" font-family="${FONT_SANS}" font-size="28" font-weight="700" letter-spacing="6" fill="#0F172A" fill-opacity="${opacity}">${safeText}</text>
+      <text x="176" y="178" font-family="${FONT_SANS}" font-size="28" font-weight="700" letter-spacing="6" fill="#0F172A" fill-opacity="${opacity}">${safeText}</text>
+    </pattern>
+  </defs>`;
+  const rect = `<rect x="0" y="0" width="${width}" height="${height}" fill="url(#${patternId})" pointer-events="none"/>`;
+  return svg
+    .replace(/(<svg[^>]*>)/, `$1\n  ${defs}`)
+    .replace(/<\/svg>\s*$/, `  ${rect}\n</svg>`);
+}
+
+/**
  * Mask the last two characters of an individual stock name for compliance in group pushes.
  * e.g. "声迅股份" -> "声迅**", "奇安信-U" -> "奇安信**", "凯瑞德" -> "凯**", "万科" -> "万*"
  */
@@ -181,7 +207,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
     })
     .join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="820" viewBox="0 0 1200 820">
   <rect width="1200" height="820" fill="#F5F6F8"/>
 
@@ -274,7 +300,7 @@ export function buildOverviewCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="796" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="796" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 01 / OVERVIEW</text>
-</svg>`;
+</svg>`);
 }
 
 /**
@@ -397,7 +423,7 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
     })
     .join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800" viewBox="0 0 1200 800">
   <rect width="1200" height="800" fill="#F5F6F8"/>
 
@@ -445,7 +471,7 @@ export function buildSentimentCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="776" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="776" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 02 / SENTIMENT &amp; LADDER</text>
-</svg>`;
+</svg>`);
 }
 
 function categoryBadgeStyle(category: string): { bg: string; border: string; text: string } {
@@ -544,7 +570,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
     })
     .join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
   <rect width="1200" height="880" fill="#F5F6F8"/>
 
@@ -595,7 +621,7 @@ export function buildSectorsCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 03 / SECTORS</text>
-</svg>`;
+</svg>`);
 }
 
 /**
@@ -720,7 +746,7 @@ export function buildConceptsCardSvg(payload: MarketOverviewPayload): string {
           })
           .join('\n');
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="880" viewBox="0 0 1200 880">
   <rect width="1200" height="880" fill="#F5F6F8"/>
 
@@ -792,7 +818,7 @@ export function buildConceptsCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="854" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="854" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 04 / CONCEPTS &amp; BREAKS</text>
-</svg>`;
+</svg>`);
 }
 
 /**
@@ -1042,7 +1068,7 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   const p5ValX = pm5 ? g5X + (Math.max(0, Math.min(100, pm5.valuationAnchorPct)) / 100) * g5W : null;
   const p5CapX = pm5 ? g5X + (Math.max(0, Math.min(100, pm5.riskCapPct)) / 100) * g5W : null;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="958" viewBox="0 0 1200 958">
   <rect width="1200" height="958" fill="#F5F6F8"/>
 
@@ -1112,7 +1138,7 @@ export function buildPositionsCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="934" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="934" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 05 / TOP-BOTTOM &amp; POSITION</text>
-</svg>`;
+</svg>`);
 }
 
 /**
@@ -1275,7 +1301,7 @@ export function buildDeepRadarCardSvg(payload: MarketOverviewPayload): string {
           .join('\n')
       : `<text x="860" y="695" text-anchor="middle" font-family="${FONT_SANS}" font-size="12.5" fill="#94A3B8">历史样本不足，暂未匹配到相似日期</text>`;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="860" viewBox="0 0 1200 860">
   <rect width="1200" height="860" fill="#F5F6F8"/>
 
@@ -1335,7 +1361,7 @@ export function buildDeepRadarCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="838" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="838" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 06 / DEEP DECISION RADAR</text>
-</svg>`;
+</svg>`);
 }
 
 /**
@@ -1347,7 +1373,7 @@ export function buildStyleRatioCardSvg(payload: MarketOverviewPayload): string {
   const pm = decisionInsights?.executiveDecision?.positionModel;
 
   if (!sr || sr.series.length < 2) {
-    return `<?xml version="1.0" encoding="UTF-8"?>
+    return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840">
   <rect width="1200" height="840" fill="#F5F6F8"/>
   <rect width="1200" height="94" fill="#0F172A"/>
@@ -1359,7 +1385,7 @@ export function buildStyleRatioCardSvg(payload: MarketOverviewPayload): string {
   <text x="600" y="445" text-anchor="middle" font-family="${FONT_SANS}" font-size="16" fill="#64748B">待接入实时同花顺扶摇数据后自动呈现多年度比值历史通道与顶底预测</text>
   <text x="44" y="812" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="812" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 07 / GROWTH VS DIVIDEND RATIO</text>
-</svg>`;
+</svg>`);
   }
 
   const stageColor =
@@ -1456,7 +1482,7 @@ export function buildStyleRatioCardSvg(payload: MarketOverviewPayload): string {
 
   const yearsText = (sr.lookbackDays / 242).toFixed(1);
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="840" viewBox="0 0 1200 840">
   <rect width="1200" height="840" fill="#F5F6F8"/>
 
@@ -1538,7 +1564,7 @@ export function buildStyleRatioCardSvg(payload: MarketOverviewPayload): string {
   <!-- Footer -->
   <text x="44" y="818" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="818" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 07 / GROWTH VS DIVIDEND RATIO</text>
-</svg>`;
+</svg>`);
 }
 
 function fmtSignedInt(val: number | null | undefined): string {
@@ -1656,8 +1682,8 @@ export function buildBottomFundsCardSvg(payload: MarketOverviewPayload): string 
             const ry = 630 + idx * 36;
             return `
               <line x1="68" y1="${ry + 22}" x2="562" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
-              <text x="68" y="${ry + 11}" font-family="${FONT_MONO}" font-size="12" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
-              <text x="98" y="${ry + 11}" font-family="${FONT_SANS}" font-size="11" fill="#64748B">${escapeXml(v.indexName)}</text>
+              <text x="68" y="${ry + 11}" font-family="${FONT_MONO}" font-size="11.5" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
+              <text x="92" y="${ry + 11}" font-family="${FONT_SANS}" font-size="10.5" fill="#475569">${escapeXml(v.varietyName || `${v.indexName}股指期货`)}</text>
               <text x="234" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#C81E1E">${Math.round(v.longPosition)}</text>
               <text x="292" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="10.5" fill="${futNetColor(v.longChange)}">${fmtSignedInt(v.longChange)}</text>
               <text x="364" y="${ry + 11}" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#0E7C5A">${Math.round(v.shortPosition)}</text>
@@ -1678,8 +1704,8 @@ export function buildBottomFundsCardSvg(payload: MarketOverviewPayload): string 
     topLongSeats.length > 0 || topShortSeats.length > 0
       ? `
         <line x1="68" y1="780" x2="562" y2="780" stroke="#E2E8F0" stroke-width="1"/>
-        <text x="68" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyCode || 'IF')} 多头席位 TOP 3</text>
-        <text x="328" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyCode || 'IF')} 空头席位 TOP 3</text>
+        <text x="68" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyName || '沪深300股指期货')}(${escapeXml(primaryFut?.varietyCode || 'IF')}) 多头席位 TOP 3</text>
+        <text x="328" y="800" font-family="${FONT_SANS}" font-size="11" font-weight="700" fill="#0F172A">${escapeXml(primaryFut?.varietyName || '沪深300股指期货')}(${escapeXml(primaryFut?.varietyCode || 'IF')}) 空头席位 TOP 3</text>
         ${topLongSeats
           .map(
             (m, i) => `
@@ -1749,7 +1775,7 @@ export function buildBottomFundsCardSvg(payload: MarketOverviewPayload): string 
           .join('')
       : `<text x="${xLeft}" y="${yStart + 24}" font-family="${FONT_SANS}" font-size="10.5" fill="#94A3B8">暂无数据</text>`;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1200" height="960" viewBox="0 0 1200 960">
   <rect width="1200" height="960" fill="#F5F6F8"/>
 
@@ -1855,5 +1881,5 @@ export function buildBottomFundsCardSvg(payload: MarketOverviewPayload): string 
   <!-- Footer -->
   <text x="44" y="936" font-family="${FONT_SANS}" font-size="11.5" font-weight="500" fill="#64748B">A股收盘分析系统引擎，仅供参考，不提供任何建议</text>
   <text x="1156" y="936" text-anchor="end" font-family="${FONT_MONO}" font-size="11" fill="#94A3B8">CARD 08 / BOTTOM CHECKLIST · FUTURES · 4-TIER FUNDS</text>
-</svg>`;
+</svg>`);
 }

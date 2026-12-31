@@ -42,10 +42,10 @@ const INDEX_FUTURES_META: Array<{
   name: string;
   indexName: string;
 }> = [
-  { code: 'IF', name: '沪深300期指', indexName: '沪深300' },
-  { code: 'IH', name: '上证50期指', indexName: '上证50' },
-  { code: 'IC', name: '中证500期指', indexName: '中证500' },
-  { code: 'IM', name: '中证1000期指', indexName: '中证1000' },
+  { code: 'IF', name: '沪深300股指期货', indexName: '沪深300' },
+  { code: 'IH', name: '上证50股指期货', indexName: '上证50' },
+  { code: 'IC', name: '中证500股指期货', indexName: '中证500' },
+  { code: 'IM', name: '中证1000股指期货', indexName: '中证1000' },
 ];
 
 // Official EastMoney industry sector codes (verified via push2his.eastmoney.com fflow daykline)
@@ -135,7 +135,7 @@ export async function fetchInstitutionalFuturesPositions(
     totalNet: 0,
     totalNetChange: 0,
     biasLabel: '暂无实盘数据',
-    summary: '当前暂未获取到中金所四大股指期货（IF/IH/IC/IM）机构日持仓数据。',
+    summary: '当前暂未获取到中金所四大股指期货（沪深300 IF / 上证50 IH / 中证500 IC / 中证1000 IM）机构日持仓数据。',
     varieties: [],
   };
 
@@ -254,7 +254,7 @@ export async function fetchInstitutionalFuturesPositions(
 
   const dateHint = matchedDate === tradeDate ? `当日 ${matchedDate}` : `最新结算 ${matchedDate}`;
   const vSummary = varieties
-    .map((v) => `${v.varietyCode} 净${v.netPosition >= 0 ? '+' : ''}${v.netPosition}(${v.netChange >= 0 ? '+' : ''}${v.netChange})`)
+    .map((v) => `${v.varietyName}(${v.varietyCode}) 净${v.netPosition >= 0 ? '+' : ''}${v.netPosition}(${v.netChange >= 0 ? '+' : ''}${v.netChange})`)
     .join(' · ');
 
   console.log(`[futures] 成功匹配 ${matchedDate}: ${varieties.length} 品种, 净变化 ${totalNetChange}`);

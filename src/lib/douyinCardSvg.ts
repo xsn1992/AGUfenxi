@@ -1,5 +1,5 @@
 import type { MarketOverviewPayload } from '../types/market';
-import { escapeXml } from './reportCardSvg';
+import { addWatermarkOverlay, escapeXml } from './reportCardSvg';
 
 const FONT_SANS = 'Noto Sans SC, PingFang SC, Microsoft YaHei, sans-serif';
 const FONT_MONO = 'JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, monospace';
@@ -1573,8 +1573,8 @@ export function buildDouyinBottomFundsSvg(payload: MarketOverviewPayload): strin
             const ry = 834 + idx * 36;
             return `
               <line x1="72" y1="${ry + 22}" x2="1008" y2="${ry + 22}" stroke="#F1F5F9" stroke-width="1"/>
-              <text x="72" y="${ry + 12}" font-family="${FONT_MONO}" font-size="16" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
-              <text x="128" y="${ry + 12}" font-family="${FONT_SANS}" font-size="14.5" fill="#475569">${escapeXml(v.indexName)}</text>
+              <text x="72" y="${ry + 12}" font-family="${FONT_MONO}" font-size="15.5" font-weight="700" fill="#0F172A">${escapeXml(v.varietyCode)}</text>
+              <text x="112" y="${ry + 12}" font-family="${FONT_SANS}" font-size="14" fill="#475569">${escapeXml(v.varietyName || `${v.indexName}股指期货`)}</text>
               <text x="396" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="#C81E1E">${Math.round(v.longPosition)}</text>
               <text x="500" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="13.5" fill="${futColor(v.longChange)}">${fmtSignedIntDy(v.longChange)}</text>
               <text x="646" y="${ry + 12}" text-anchor="end" font-family="${FONT_MONO}" font-size="14.5" fill="#0E7C5A">${Math.round(v.shortPosition)}</text>
@@ -1655,7 +1655,7 @@ export function buildDouyinBottomFundsSvg(payload: MarketOverviewPayload): strin
 
   <!-- Panel 2: Institutional Index Futures -->
   <rect x="44" y="720" width="992" height="270" rx="16" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.2"/>
-  <text x="72" y="758" font-family="${FONT_SANS}" font-size="21" font-weight="700" fill="#0F172A">机构股指期货多空持仓与变化（IF / IH / IC / IM）</text>
+  <text x="72" y="758" font-family="${FONT_SANS}" font-size="20" font-weight="700" fill="#0F172A">机构股指期货多空持仓与变化（沪深300/上证50/中证500/中证1000）</text>
   <text x="1008" y="758" text-anchor="end" font-family="${FONT_SANS}" font-size="15.5" font-weight="700" fill="${fut && fut.totalNetChange > 0 ? '#C81E1E' : fut && fut.totalNetChange < 0 ? '#0E7C5A' : '#64748B'}">${escapeXml(futBias)} · ${escapeXml(fut?.tradeDate || tradeDate)}</text>
   <rect x="72" y="772" width="936" height="32" rx="7" fill="#F8FAFC"/>
   <text x="86" y="793" font-family="${FONT_SANS}" font-size="14" fill="#475569">四品种合计净持仓：<tspan font-family="${FONT_MONO}" font-weight="700" fill="${fut ? futColor(fut.totalNet) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedIntDy(fut.totalNet) : '—'} 手</tspan>   ·   今日净变化：<tspan font-family="${FONT_MONO}" font-weight="700" fill="${fut ? futColor(fut.totalNetChange) : '#64748B'}">${fut && fut.dataSource === 'fuyao_live' ? fmtSignedIntDy(fut.totalNetChange) : '—'} 手</tspan></text>
@@ -1697,24 +1697,27 @@ export function buildDouyinBottomFundsSvg(payload: MarketOverviewPayload): strin
 }
 
 export function buildDouyinCardSvg(kind: DouyinChartKind, payload: MarketOverviewPayload): string {
-  switch (kind) {
-    case 'overview':
-      return buildDouyinOverviewSvg(payload);
-    case 'sentiment':
-      return buildDouyinSentimentSvg(payload);
-    case 'sectors':
-      return buildDouyinSectorsSvg(payload);
-    case 'concepts':
-      return buildDouyinConceptsSvg(payload);
-    case 'positions':
-      return buildDouyinPositionsSvg(payload);
-    case 'deep':
-      return buildDouyinDeepRadarSvg(payload);
-    case 'ratio':
-      return buildDouyinStyleRatioSvg(payload);
-    case 'funds':
-      return buildDouyinBottomFundsSvg(payload);
-  }
+  const raw = (() => {
+    switch (kind) {
+      case 'overview':
+        return buildDouyinOverviewSvg(payload);
+      case 'sentiment':
+        return buildDouyinSentimentSvg(payload);
+      case 'sectors':
+        return buildDouyinSectorsSvg(payload);
+      case 'concepts':
+        return buildDouyinConceptsSvg(payload);
+      case 'positions':
+        return buildDouyinPositionsSvg(payload);
+      case 'deep':
+        return buildDouyinDeepRadarSvg(payload);
+      case 'ratio':
+        return buildDouyinStyleRatioSvg(payload);
+      case 'funds':
+        return buildDouyinBottomFundsSvg(payload);
+    }
+  })();
+  return addWatermarkOverlay(raw, '深度思考', 0.055, `wm-dy-${kind}`);
 }
 
 function extractDouyinSectionBody(svg: string): string {
@@ -1797,7 +1800,7 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
 
   const footerY = curY;
 
-  return `<?xml version="1.0" encoding="UTF-8"?>
+  return addWatermarkOverlay(`<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="1080" height="${totalH}" viewBox="0 0 1080 ${totalH}">
   <rect width="1080" height="${totalH}" fill="#F5F6F8"/>
 
@@ -1819,5 +1822,5 @@ export function buildDouyinLongPosterSvg(payload: MarketOverviewPayload): string
     <text x="44" y="54" font-family="${FONT_SANS}" font-size="16" font-weight="600" fill="#475569">${escapeXml(FOOTER_TEXT)}</text>
     <text x="1036" y="54" text-anchor="end" font-family="${FONT_MONO}" font-size="14" fill="#94A3B8">DOUYIN POSTER · 8 IN 1</text>
   </g>
-</svg>`;
+</svg>`, '深度思考', 0.055, 'wm-dy-poster');
 }
