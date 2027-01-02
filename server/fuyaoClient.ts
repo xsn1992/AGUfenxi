@@ -40,6 +40,7 @@ import {
 } from '../src/lib/deepDecisionEngine';
 import { computeGrowthDividendRatio } from '../src/lib/styleRatioEngine';
 import { buildTradeExecutionPlan } from '../src/lib/tradePlanEngine';
+import { recordAndSummarizeTradePlanHistory } from './tradePlanHistoryStore';
 import {
   evaluateBottomChecklist,
   type MarginSnapshotInput,
@@ -561,13 +562,191 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     }));
 
   const tradeDate: string = stats?.trade_date || formatDateFromMs(Date.now());
+  const yyyymmdd = tradeDate.replace(/-/g, '');
+  const emHeaders = {
+    'User-Agent': 'Mozilla/5.0 (compatible; AGUfenxi/1.0)',
+    Referer: 'https://quote.eastmoney.com/',
+  };
+  const fetchEmPool = async (endpoint: 'getTopicZTPool' | 'getTopicDTPool' | 'getTopicZBPool', sort: string) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 8500);
+    try {
+      const url = `https://push2ex.eastmoney.com/${endpoint}?ut=7eea3edcaed734bea9cbfc24409ed989&dpt=wz.ztzt&Pageindex=0&pagesize=80&sort=${encodeURIComponent(sort)}&date=${yyyymmdd}`;
+      const res = await fetch(url, { headers: emHeaders, signal: controller.signal });
+      if (!res.ok) return null;
+      const json = (await res.json()) as { data?: { tc?: number; pool?: any[] } };
+      return json?.data && Array.isArray(json.data.pool) ? json.data : null;
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  const formatEmTime = (val: unknown): string => {
+    const s = String(val ?? '').padStart(6, '0');
+    if (!/^\d{6}$/.test(s) || s === '000000') return '-';
+    return `${s.slice(0, 2)}:${s.slice(2, 4)}:${s.slice(4, 6)}`;
+  };
+  const toThsCode = (c: unknown, m: unknown): string => {
+    const code = String(c || '').trim();
+    const suf = Number(m) === 1 ? 'SH' : 'SZ';
+    return `${code}.${suf}`;
+  };
+
+  let limitUpPool: LimitUpStock[] = (luPool?.item || [])
+    .filter((st: any) => st && st.thscode)
+    .map((st: any) => ({
+      thscode: String(st.thscode),
+      name: String(st.name || st.thscode),
+      lastPrice: round(st.last_price ?? 0, 2),
+      pctChange: round(st.price_change_ratio_pct ?? 0, 2),
+      limitUpTime: st.limit_up_time || '-',
+      reason: st.limit_up_reason || '题材催化',
+      continueDays: Number(st.continue_day_cnt ?? 1),
+      continueText: st.continue_day_text || `${st.continue_day_cnt ?? 1}板`,
+      sealMoneyWan: round((st.seal_money ?? 0) / 1e4, 0),
+      openTimes: Number(st.open_times ?? 0),
+    }));
+
+  let limitDownPool: LimitDownStock[] = (ldPool?.item || [])
+    .filter((st: any) => st && st.thscode)
+    .map((st: any) => {
+      const rawTurnover = Number(st.turnover ?? st.turnover_value ?? st.amount ?? 0);
+      const rawContinue = Number(st.continue_day_cnt ?? st.continue_days ?? st.consecutive_days ?? 1);
+      return {
+        thscode: String(st.thscode),
+        name: String(st.name || st.thscode),
+        lastPrice: round(Number(st.last_price ?? 0), 2),
+        pctChange: round(Number(st.price_change_ratio_pct ?? 0), 2),
+        continueDays: rawContinue,
+        continueText: String(st.continue_day_text || `${rawContinue}连跌`),
+        openTimes: Number(st.open_times ?? 0),
+        turnoverYi: round(rawTurnover / 1e8, 2),
+        turnoverRatioPct: round(Number(st.turnover_ratio_pct ?? st.turnover_rate ?? 0), 2),
+        reason: String(st.limit_down_reason || st.down_reason || st.reason || st.limit_up_reason || ''),
+      };
+    });
+
+  let limitBreakPool: LimitBreakStock[] = (lbPool?.item || [])
+    .map((st: any) => {
+      const thscode = String(st.thscode || '');
+      const pct = round(Number(st.price_change_ratio_pct ?? 0), 2);
+      const cap = inferLimitCapPct(thscode);
+      return {
+        thscode,
+        name: String(st.name || thscode),
+        lastPrice: round(Number(st.last_price ?? 0), 2),
+        pctChange: pct,
+        drawdownFromLimitPct: round(Math.max(0, cap - pct), 2),
+        openTimes: Number(st.open_times ?? 0),
+        firstSealTime: st.first_seal_time || null,
+        lastSealTime: st.last_seal_time || null,
+        turnoverRatioPct: round(Number(st.turnover_ratio_pct ?? 0), 2),
+        turnoverYi: round(Number(st.turnover ?? 0) / 1e8, 1),
+      };
+    })
+    .sort((a: LimitBreakStock, b: LimitBreakStock) => b.drawdownFromLimitPct - a.drawdownFromLimitPct);
+
+  // Backfill empty Fuyao pools using verified EastMoney push2ex live pools
+  let emZtTotal = 0;
+  let emDtTotal = 0;
+  let emZbTotal = 0;
+  const needZt = limitUpPool.length === 0;
+  const needDt = limitDownPool.length === 0;
+  const needZb = limitBreakPool.length === 0;
+  if (needZt || needDt || needZb) {
+    const [emZt, emDt, emZb] = await Promise.all([
+      needZt ? fetchEmPool('getTopicZTPool', 'fbt:asc') : Promise.resolve(null),
+      needDt ? fetchEmPool('getTopicDTPool', 'fund:asc') : Promise.resolve(null),
+      needZb ? fetchEmPool('getTopicZBPool', 'fbt:asc') : Promise.resolve(null),
+    ]);
+    if (emZt && emZt.pool && emZt.pool.length > 0) {
+      emZtTotal = Number(emZt.tc ?? emZt.pool.length);
+      limitUpPool = emZt.pool.map((r: any) => {
+        const lbc = Number(r.lbc ?? 1);
+        const days = Number(r.zttj?.days ?? lbc);
+        const ct = Number(r.zttj?.ct ?? lbc);
+        return {
+          thscode: toThsCode(r.c, r.m),
+          name: String(r.n || r.c),
+          lastPrice: round(Number(r.p ?? 0) / 1000, 2),
+          pctChange: round(Number(r.zdp ?? 0), 2),
+          limitUpTime: formatEmTime(r.fbt),
+          reason: String(r.hybk || '题材催化'),
+          continueDays: lbc,
+          continueText: lbc >= 2 ? `${lbc}连板` : days > 1 && ct > 1 ? `${days}天${ct}板` : '首板',
+          sealMoneyWan: round(Number(r.fund ?? 0) / 1e4, 0),
+          openTimes: Number(r.zbc ?? 0),
+        };
+      });
+    }
+    if (emDt && emDt.pool && emDt.pool.length > 0) {
+      emDtTotal = Number(emDt.tc ?? emDt.pool.length);
+      limitDownPool = emDt.pool.map((r: any) => {
+        const cont = Number(r.days ?? 1);
+        return {
+          thscode: toThsCode(r.c, r.m),
+          name: String(r.n || r.c),
+          lastPrice: round(Number(r.p ?? 0) / 1000, 2),
+          pctChange: round(Number(r.zdp ?? 0), 2),
+          continueDays: cont,
+          continueText: cont >= 2 ? `${cont}连跌` : '首跌',
+          openTimes: Number(r.oc ?? 0),
+          turnoverYi: round(Number(r.amount ?? 0) / 1e8, 2),
+          turnoverRatioPct: round(Number(r.hs ?? 0), 2),
+          reason: String(r.hybk || '退潮承压'),
+        };
+      });
+    }
+    if (emZb && emZb.pool && emZb.pool.length > 0) {
+      emZbTotal = Number(emZb.tc ?? emZb.pool.length);
+      limitBreakPool = emZb.pool
+        .map((r: any) => {
+          const thscode = toThsCode(r.c, r.m);
+          const pct = round(Number(r.zdp ?? 0), 2);
+          const cap = inferLimitCapPct(thscode);
+          return {
+            thscode,
+            name: String(r.n || r.c),
+            lastPrice: round(Number(r.p ?? 0) / 1000, 2),
+            pctChange: pct,
+            drawdownFromLimitPct: round(Math.max(0, cap - pct), 2),
+            openTimes: Number(r.zbc ?? 0),
+            firstSealTime: formatEmTime(r.fbt),
+            lastSealTime: null,
+            turnoverRatioPct: round(Number(r.hs ?? 0), 2),
+            turnoverYi: round(Number(r.amount ?? 0) / 1e8, 1),
+          };
+        })
+        .sort((a: LimitBreakStock, b: LimitBreakStock) => b.drawdownFromLimitPct - a.drawdownFromLimitPct);
+    }
+    console.log(`[fuyaoClient] push2ex补全(${yyyymmdd}): 涨停=${limitUpPool.length}(${emZtTotal}) 跌停=${limitDownPool.length}(${emDtTotal}) 炸板=${limitBreakPool.length}(${emZbTotal})`);
+  }
+
+  const pageBoardsSum = (stats?.page_boards || []).reduce(
+    (s: number, b: any) => s + Number(b.stock_count ?? 0),
+    0
+  );
+  const fuyaoLuTotal = Number(luPool?.pagination?.total ?? 0);
+  const fuyaoLuStats = Number(stats?.limit_up_stock_count ?? 0);
+  const resolvedLuCount = Math.max(fuyaoLuTotal, fuyaoLuStats, pageBoardsSum, emZtTotal, limitUpPool.length);
+  const fuyaoLdTotal = Number(ldPool?.pagination?.total ?? 0);
+  const resolvedLdCount = Math.max(fuyaoLdTotal, emDtTotal, limitDownPool.length);
+  const resolvedLbCount = Math.max(Number(stats?.open_stock_count ?? 0), emZbTotal, limitBreakPool.length);
+  const resolvedTouched = Math.max(
+    Number(stats?.touched_limit_up_stock_count ?? 0),
+    resolvedLuCount + resolvedLbCount
+  );
+  const rawSeal = Number(stats?.seal_rate ?? 0);
+  const resolvedSealRate = rawSeal > 0 ? rawSeal : resolvedTouched > 0 ? round(resolvedLuCount / resolvedTouched, 4) : 0;
+
   const limitStats: MarketLimitStats = {
     tradeDate,
-    sealRate: Number(stats?.seal_rate ?? 0),
-    limitUpCount: Number(luPool?.pagination?.total ?? stats?.limit_up_stock_count ?? 0),
-    limitDownCount: Number(ldPool?.pagination?.total ?? 0),
-    limitBreakCount: Number(stats?.open_stock_count ?? 0),
-    touchedLimitUpCount: Number(stats?.touched_limit_up_stock_count ?? 0),
+    sealRate: resolvedSealRate,
+    limitUpCount: resolvedLuCount,
+    limitDownCount: resolvedLdCount,
+    limitBreakCount: resolvedLbCount,
+    touchedLimitUpCount: resolvedTouched,
     exactBoards: (stats?.exact_boards || []).map((b: any) => ({
       boardNum: Number(b.board_num),
       stockCount: Number(b.stock_count),
@@ -600,21 +779,6 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     };
   });
 
-  const limitUpPool: LimitUpStock[] = (luPool?.item || [])
-    .filter((st: any) => st && st.thscode)
-    .map((st: any) => ({
-      thscode: String(st.thscode),
-      name: String(st.name || st.thscode),
-      lastPrice: round(st.last_price ?? 0, 2),
-      pctChange: round(st.price_change_ratio_pct ?? 0, 2),
-      limitUpTime: st.limit_up_time || '-',
-      reason: st.limit_up_reason || '题材催化',
-      continueDays: Number(st.continue_day_cnt ?? 1),
-      continueText: st.continue_day_text || `${st.continue_day_cnt ?? 1}板`,
-      sealMoneyWan: round((st.seal_money ?? 0) / 1e4, 0),
-      openTimes: Number(st.open_times ?? 0),
-    }));
-
   const dragonTigerList: DragonTigerStock[] = (lhbRes?.stock_items || [])
     .filter((st: any) => st && st.thscode)
     .map((st: any) => ({
@@ -643,7 +807,7 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
   // Build official stock -> concept & stock -> industry maps
   const stockConceptMap = new Map<string, string[]>();
   const conceptFreq = new Map<string, { code: string; name: string; count: number }>();
-  const luCodeSet = new Set<string>((luPool?.item || []).map((st: any) => String(st.thscode || '').toUpperCase()));
+  const luCodeSet = new Set<string>(limitUpPool.map((st) => String(st.thscode || '').toUpperCase()));
   const SKIP_CONCEPTS = new Set(['融资融券', '转融券标的', '深股通', '沪股通', 'MSCI概念', '标普道琼斯A股', '富时罗素概念', '富时罗素概念股', '同花顺果指数', '央企国企改革', '地方国企改革', '国企改革', '百元股', '高股息精选', '证金持股', '汇金持股', '破净股', 'ST板块']);
   for (const row of conceptMapRes?.item || []) {
     const code = String(row.thscode || '').toUpperCase();
@@ -697,27 +861,6 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     turnoverYi: round((x.turnover ?? 0) / 1e8, 1),
   }));
 
-  // Parse limit-break pool with exact drawdown from theoretical limit price
-  const limitBreakPool: LimitBreakStock[] = (lbPool?.item || [])
-    .map((st: any) => {
-      const thscode = String(st.thscode || '');
-      const pct = round(Number(st.price_change_ratio_pct ?? 0), 2);
-      const cap = inferLimitCapPct(thscode);
-      return {
-        thscode,
-        name: String(st.name || thscode),
-        lastPrice: round(Number(st.last_price ?? 0), 2),
-        pctChange: pct,
-        drawdownFromLimitPct: round(Math.max(0, cap - pct), 2),
-        openTimes: Number(st.open_times ?? 0),
-        firstSealTime: st.first_seal_time || null,
-        lastSealTime: st.last_seal_time || null,
-        turnoverRatioPct: round(Number(st.turnover_ratio_pct ?? 0), 2),
-        turnoverYi: round(Number(st.turnover ?? 0) / 1e8, 1),
-      };
-    })
-    .sort((a: LimitBreakStock, b: LimitBreakStock) => b.drawdownFromLimitPct - a.drawdownFromLimitPct);
-
   const anomalies: StockAnomalyItem[] = (anomalyRes?.item || []).map((a: any) => ({
     thscode: String(a.thscode || ''),
     name: String(a.stock_name || a.thscode || ''),
@@ -731,25 +874,6 @@ export async function fetchLiveFuyaoBundle(apiKey: string): Promise<RawMarketBun
     name: a.name,
     label: a.monitor_label || '重点监控',
   }));
-
-  const limitDownPool: LimitDownStock[] = (ldPool?.item || [])
-    .filter((st: any) => st && st.thscode)
-    .map((st: any) => {
-      const rawTurnover = Number(st.turnover ?? st.turnover_value ?? st.amount ?? 0);
-      const rawContinue = Number(st.continue_day_cnt ?? st.continue_days ?? st.consecutive_days ?? 1);
-      return {
-        thscode: String(st.thscode),
-        name: String(st.name || st.thscode),
-        lastPrice: round(Number(st.last_price ?? 0), 2),
-        pctChange: round(Number(st.price_change_ratio_pct ?? 0), 2),
-        continueDays: rawContinue,
-        continueText: String(st.continue_day_text || `${rawContinue}连跌`),
-        openTimes: Number(st.open_times ?? 0),
-        turnoverYi: round(rawTurnover / 1e8, 2),
-        turnoverRatioPct: round(Number(st.turnover_ratio_pct ?? st.turnover_rate ?? 0), 2),
-        reason: String(st.limit_down_reason || st.down_reason || st.reason || st.limit_up_reason || ''),
-      };
-    });
 
   // Fetch real 90-day daily history for top 20 active industry sectors in chunks of 8
   const sectorHistCandidates = [...sectors]
@@ -912,6 +1036,7 @@ function finalizeOverview(
 
     // Strictly internal post-market execution plan (never included in Douyin combined poster or 200-char copy)
     payload.decisionInsights.tradePlan = buildTradeExecutionPlan(payload);
+    payload.decisionInsights.tradePlanHistory = recordAndSummarizeTradePlanHistory(payload);
   }
   return payload;
 }

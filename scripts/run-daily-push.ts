@@ -13,6 +13,8 @@ import {
   sanitizeDouyinCopy,
 } from '../src/lib/quantEngine';
 import { buildTradePlanDingTalkMarkdown } from '../src/lib/tradePlanEngine';
+import { getEtfQuantAnalysis } from '../server/etfDataClient';
+import { buildEtfQuantDingTalkMarkdown } from '../src/lib/etfQuantEngine';
 
 function git(args: string[]): string {
   return execFileSync('git', args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -149,10 +151,14 @@ async function main() {
     }
   }
 
-  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath, deepPath, ratioPath, fundsPath }, douyinPoster] =
+  const [{ overviewPath, sentimentPath, sectorsPath, conceptsPath, positionsPath, deepPath, ratioPath, fundsPath }, douyinPoster, etfQuant] =
     await Promise.all([
       renderAllReportCharts(overview, true),
       renderDouyinPosterPng(overview, true),
+      getEtfQuantAnalysis(true).catch((err) => {
+        console.warn('ETF 量化数据拉取失败，跳过本次私阅 ETF 信号:', err instanceof Error ? err.message : err);
+        return null;
+      }),
     ]);
 
   let report;
@@ -191,6 +197,12 @@ async function main() {
     const dyHasKw = douyinCopy.includes(keyword);
     console.log(`- 关键词「${keyword}」: 报告${hasKw ? '已包含' : '将自动补全'} / 抖音文案${dyHasKw ? '已包含' : '将自动补全'}`);
     console.log(`- 抖音独立纯文本 (${Array.from(douyinCopy).length}/200字): ${douyinCopy}`);
+    if (etfQuant) {
+      const bm = etfQuant.profiles[etfQuant.defaultProfile].metrics;
+      console.log(`- 私阅 ETF 量化 (${etfQuant.tradeDate}, ${etfQuant.commonDays}日): 均衡模式年化 ${bm.cagrPct}% / 回撤 ${bm.maxDrawdownPct}% / 夏普 ${bm.sharpeRatio}`);
+    } else {
+      console.log('- 私阅 ETF 量化: 本次未获取到行情');
+    }
     return;
   }
 
@@ -343,7 +355,11 @@ async function main() {
   if (tradePlan) {
     await sleep(1200);
     const planTitle = `【私阅执行卡·勿发抖音】${overview.tradeDate} ${keyword}次日决策方案`;
-    const planMd = buildTradePlanDingTalkMarkdown(tradePlan, keyword);
+    const planMd = buildTradePlanDingTalkMarkdown(
+      tradePlan,
+      keyword,
+      overview.decisionInsights?.tradePlanHistory
+    );
     const planRes = await sendDingTalkMarkdown({
       webhookUrl: webhookUrl!,
       keyword,
@@ -358,6 +374,29 @@ async function main() {
       }
     } else {
       console.log(`私阅执行卡推送成功: ${planTitle} (基准仓位 ${tradePlan.allocation.centerPct}%)`);
+    }
+  }
+
+  // Send standalone private ETF rotation quant signal (strictly excluded from Douyin poster & Douyin copy).
+  if (etfQuant) {
+    await sleep(1200);
+    const etfTitle = `【私阅ETF量化·勿发抖音】${etfQuant.tradeDate} ${keyword}次日ETF轮动信号`;
+    const etfMd = buildEtfQuantDingTalkMarkdown(etfQuant, etfQuant.defaultProfile, keyword);
+    const etfRes = await sendDingTalkMarkdown({
+      webhookUrl: webhookUrl!,
+      keyword,
+      title: etfTitle,
+      markdown: etfMd,
+    });
+    if (!etfRes.ok) {
+      if (etfRes.ambiguousDelivery) {
+        console.warn(`::warning::私阅ETF量化 -> ${etfRes.message}`);
+      } else {
+        console.warn(`::warning::私阅ETF量化发送异常 -> ${etfRes.message}`);
+      }
+    } else {
+      const bm = etfQuant.profiles[etfQuant.defaultProfile].metrics;
+      console.log(`私阅ETF量化推送成功: ${etfTitle} (均衡模式年化 ${bm.cagrPct}% / 最大回撤 ${bm.maxDrawdownPct}%)`);
     }
   }
 

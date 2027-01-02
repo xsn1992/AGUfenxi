@@ -346,120 +346,210 @@ function toEmSecid(secucode: string): string {
   return `${market}.${code}`;
 }
 
+function mapClistItem(r: any, marketPrefix: string, tag: EntityCapitalFlowItem['tag']): EntityCapitalFlowItem {
+  const rawCode = String(r.f12 || '').trim();
+  const suffix = marketPrefix === '1' || r.f13 === 1 ? '.SH' : marketPrefix === '0' || r.f13 === 0 ? '.SZ' : '';
+  const code = rawCode.startsWith('BK') ? rawCode : `${rawCode}${suffix}`;
+  const mainNetYi = round(Number(r.f62 ?? 0) / 1e8, 2);
+  const superBigNetYi = r.f66 !== undefined && r.f66 !== '-' ? round(Number(r.f66) / 1e8, 2) : null;
+  const bigNetYi = r.f72 !== undefined && r.f72 !== '-' ? round(Number(r.f72) / 1e8, 2) : null;
+  const midNetYi = r.f78 !== undefined && r.f78 !== '-' ? round(Number(r.f78) / 1e8, 2) : null;
+  const smallNetYi = r.f84 !== undefined && r.f84 !== '-' ? round(Number(r.f84) / 1e8, 2) : null;
+  const mainRatioPct = r.f184 !== undefined && r.f184 !== '-' ? round(Number(r.f184), 2) : null;
+  return {
+    code,
+    name: String(r.f14 || rawCode),
+    pctChange: round(Number(r.f3 ?? 0), 2),
+    mainNetYi,
+    mainRatioPct,
+    superBigNetYi,
+    bigNetYi,
+    midNetYi,
+    smallNetYi,
+    smallRatioPct: null,
+    tag,
+  };
+}
+
 /**
  * Fetch real 4-tier A-share capital flow (机构/主力/超大单/大单/中单/小单散户)
- * for the market, core industry sectors, and top big-money vs retail-inflow stocks.
+ * using reliable push2.eastmoney.com/api/qt/clist/get endpoints (with RPT_DMSK_TS_STOCKNEW & cache fallback).
  */
 export async function fetchCapitalFlowStructure(
   tradeDate: string,
   lhbOrgNetWan: number,
   lhbHotMoneyNetWan: number,
-  sectorPctMap?: Map<string, number>
+  _sectorPctMap?: Map<string, number>
 ): Promise<MarketCapitalFlowPayload> {
   const orgLhbNetYi = round(lhbOrgNetWan / 10000, 2);
   const hotMoneyLhbNetYi = round(lhbHotMoneyNetWan / 10000, 2);
 
-  // 1. Market-level indices exact 4-tier flow
-  const [shFlow, szFlow, cybFlow, kcFlow] = await Promise.all([
-    fetchEmFflow('1.000001'),
-    fetchEmFflow('0.399001'),
-    fetchEmFflow('0.399006'),
-    fetchEmFflow('1.000688'),
+  // Primary path: single parallel burst against push2 clist (verified HTTP 200, exact f62/f66/f72/f78/f84)
+  const idxUrl =
+    'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=10&po=1&np=1&fltt=2&invt=2&fs=i:1.000001,i:0.399001,i:0.399006,i:1.000688&fields=f12,f13,f14,f2,f3,f62,f66,f72,f78,f84,f184';
+  const secBigUrl =
+    'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=12&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:90+t:2+f:!50&fields=f12,f14,f2,f3,f62,f66,f72,f78,f84,f184';
+  const secRetailUrl =
+    'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=12&po=1&np=1&fltt=2&invt=2&fid=f84&fs=m:90+t:2+f:!50&fields=f12,f14,f2,f3,f62,f66,f72,f78,f84,f184';
+  const stkBigUrl =
+    'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=12&po=1&np=1&fltt=2&invt=2&fid=f62&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f12,f13,f14,f2,f3,f62,f66,f72,f78,f84,f184';
+  const stkRetailUrl =
+    'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=12&po=1&np=1&fltt=2&invt=2&fid=f84&fs=m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23&fields=f12,f13,f14,f2,f3,f62,f66,f72,f78,f84,f184';
+
+  const [idxJson, secBigJson, secRetailJson, stkBigJson, stkRetailJson] = await Promise.all([
+    fetchJsonWithTimeout(idxUrl, EM_HEADERS, 8500),
+    fetchJsonWithTimeout(secBigUrl, EM_HEADERS, 8500),
+    fetchJsonWithTimeout(secRetailUrl, EM_HEADERS, 8500),
+    fetchJsonWithTimeout(stkBigUrl, EM_HEADERS, 8500),
+    fetchJsonWithTimeout(stkRetailUrl, EM_HEADERS, 8500),
   ]);
 
-  if (!shFlow || !szFlow) {
-    const cached = loadCapFlowCache(tradeDate);
-    if (cached) {
-      return {
-        ...cached,
-        marketTiers: {
-          ...cached.marketTiers,
-          orgLhbNetYi,
-          hotMoneyLhbNetYi,
-        },
-        dataSourceNote: `${cached.dataSourceNote}（东财历史流接口临时限流，已复用当日缓存）`,
-      };
-    }
+  const idxDiff: any[] = Array.isArray(idxJson?.data?.diff) ? idxJson.data.diff : [];
+  const shRow = idxDiff.find((d) => String(d.f12) === '000001');
+  const szRow = idxDiff.find((d) => String(d.f12) === '399001');
+  const cybRow = idxDiff.find((d) => String(d.f12) === '399006');
+  const kcRow = idxDiff.find((d) => String(d.f12) === '000688');
 
-    // Direct reliable fallback via EastMoney datacenter RPT_DMSK_TS_STOCKNEW (exact SUPERDEAL/BIGDEAL/PRIME_INFLOW)
-    const cols =
-      'SECUCODE,SECURITY_NAME_ABBR,TRADE_DATE,CLOSE_PRICE,CHANGE_RATE,PRIME_INFLOW,SUPERDEAL_INFLOW,SUPERDEAL_OUTFLOW,BIGDEAL_INFLOW,BIGDEAL_OUTFLOW,ORG_PARTICIPATE,PRIME_COST,PRIME_COST_20DAYS';
-    const fetchDc = async (sortDir: -1 | 1) => {
-      const url = `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DMSK_TS_STOCKNEW&columns=${cols}&pageSize=10&sortColumns=PRIME_INFLOW&sortTypes=${sortDir}`;
-      const json = await fetchJsonWithTimeout(url, EM_HEADERS, 8000);
-      return Array.isArray(json?.result?.data) ? json.result.data : [];
-    };
-    const [topInDc, topOutDc] = await Promise.all([fetchDc(-1), fetchDc(1)]);
-    const mapDcRow = (r: any, tag: EntityCapitalFlowItem['tag']): EntityCapitalFlowItem => {
-      const mainNet = round(Number(r.PRIME_INFLOW ?? 0) / 1e8, 2);
-      const superNet =
-        r.SUPERDEAL_INFLOW !== undefined && r.SUPERDEAL_OUTFLOW !== undefined
-          ? round((Number(r.SUPERDEAL_INFLOW) - Number(r.SUPERDEAL_OUTFLOW)) / 1e8, 2)
-          : null;
-      const bigNet =
-        r.BIGDEAL_INFLOW !== undefined && r.BIGDEAL_OUTFLOW !== undefined
-          ? round((Number(r.BIGDEAL_INFLOW) - Number(r.BIGDEAL_OUTFLOW)) / 1e8, 2)
-          : null;
-      return {
-        code: String(r.SECUCODE || ''),
-        name: String(r.SECURITY_NAME_ABBR || ''),
-        pctChange: round(Number(r.CHANGE_RATE ?? 0), 2),
-        mainNetYi: mainNet,
-        mainRatioPct: null,
-        superBigNetYi: superNet,
-        bigNetYi: bigNet,
-        midNetYi: null,
-        smallNetYi: round(-mainNet, 2), // 非主力(中小单)净承接估算参考
-        smallRatioPct: null,
-        orgParticipatePct:
-          r.ORG_PARTICIPATE !== null && r.ORG_PARTICIPATE !== undefined
-            ? round(Number(r.ORG_PARTICIPATE) * 100, 1)
-            : null,
-        primeCost:
-          r.PRIME_COST !== null && r.PRIME_COST !== undefined ? round(Number(r.PRIME_COST), 2) : null,
-        primeCost20d:
-          r.PRIME_COST_20DAYS !== null && r.PRIME_COST_20DAYS !== undefined
-            ? round(Number(r.PRIME_COST_20DAYS), 2)
-            : null,
-        tag,
-      };
-    };
+  if (shRow && szRow) {
+    const numYi = (v: unknown) => round(Number(v ?? 0) / 1e8, 2);
+    const mainNetYi = round(numYi(shRow.f62) + numYi(szRow.f62), 2);
+    const superBigNetYi = round(numYi(shRow.f66) + numYi(szRow.f66), 2);
+    const bigNetYi = round(numYi(shRow.f72) + numYi(szRow.f72), 2);
+    const midNetYi = round(numYi(shRow.f78) + numYi(szRow.f78), 2);
+    const smallNetYi = round(numYi(shRow.f84) + numYi(szRow.f84), 2);
 
-    const bigMoneyStocksDc = topInDc.map((r: any) => mapDcRow(r, 'big_money')).slice(0, 8);
-    const retailStocksDc = topOutDc.map((r: any) => mapDcRow(r, 'retail_inflow')).slice(0, 8);
-    const dcDate = String(topInDc[0]?.TRADE_DATE || tradeDate).slice(0, 10);
+    const secBigDiff: any[] = Array.isArray(secBigJson?.data?.diff) ? secBigJson.data.diff : [];
+    const secRetailDiff: any[] = Array.isArray(secRetailJson?.data?.diff) ? secRetailJson.data.diff : [];
+    const stkBigDiff: any[] = Array.isArray(stkBigJson?.data?.diff) ? stkBigJson.data.diff : [];
+    const stkRetailDiff: any[] = Array.isArray(stkRetailJson?.data?.diff) ? stkRetailJson.data.diff : [];
 
-    if (bigMoneyStocksDc.length > 0 || retailStocksDc.length > 0) {
-      return {
-        tradeDate: dcDate,
-        dataSource: 'eastmoney_live',
-        dataSourceNote: `东财主力资金表 RPT_DMSK_TS_STOCKNEW（${dcDate} 个股超大单/大单/主力实时）+ 同花顺龙虎榜机构席位；两市汇总待 push2his 限流恢复后刷新`,
-        marketTiers: {
-          orgLhbNetYi,
-          hotMoneyLhbNetYi,
-          superBigNetYi: 0,
-          bigNetYi: 0,
-          mainNetYi: 0,
-          midNetYi: 0,
-          smallNetYi: 0,
-          shMainNetYi: 0,
-          szMainNetYi: 0,
-          cybMainNetYi: 0,
-          kc50MainNetYi: 0,
-          label: '仅龙虎榜可得',
-          summary: `龙虎榜机构席位 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿、游资 ${hotMoneyLhbNetYi >= 0 ? '+' : ''}${hotMoneyLhbNetYi.toFixed(2)}亿；东财个股超大单/大单排行已就绪（两市汇总与行业分档接口限流中）。`,
-        },
-        bigMoneySectors: [],
-        retailInflowSectors: [],
-        bigMoneyStocks: bigMoneyStocksDc,
-        retailInflowStocks: retailStocksDc,
-      };
-    }
+    const bigMoneySectors = secBigDiff
+      .filter((r) => r && r.f14)
+      .slice(0, 8)
+      .map((r) => mapClistItem(r, 'BK', 'big_money'));
+    const retailInflowSectors = secRetailDiff
+      .filter((r) => r && r.f14)
+      .slice(0, 8)
+      .map((r) => mapClistItem(r, 'BK', 'retail_inflow'));
+    const bigMoneyStocks = stkBigDiff
+      .filter((r) => r && r.f12 && !String(r.f14 || '').includes('ST'))
+      .slice(0, 8)
+      .map((r) => mapClistItem(r, String(r.f13 ?? '0'), 'big_money'));
+    const retailInflowStocks = stkRetailDiff
+      .filter((r) => r && r.f12 && !String(r.f14 || '').includes('ST'))
+      .slice(0, 8)
+      .map((r) => mapClistItem(r, String(r.f13 ?? '0'), 'retail_inflow'));
 
-    return {
+    const label: MarketCapitalFlowPayload['marketTiers']['label'] =
+      mainNetYi >= 150
+        ? '主力机构主导流入'
+        : mainNetYi >= 20
+          ? '大额温和回流'
+          : smallNetYi > 30 && mainNetYi < -50
+            ? '散户接盘警惕'
+            : '多方分歧流出';
+
+    const summary = `两市(${tradeDate})主力净额 ${mainNetYi >= 0 ? '+' : ''}${mainNetYi.toFixed(1)}亿（超大单 ${superBigNetYi >= 0 ? '+' : ''}${superBigNetYi.toFixed(1)}亿 / 大单 ${bigNetYi >= 0 ? '+' : ''}${bigNetYi.toFixed(1)}亿），中单 ${midNetYi >= 0 ? '+' : ''}${midNetYi.toFixed(1)}亿，散户小单 ${smallNetYi >= 0 ? '+' : ''}${smallNetYi.toFixed(1)}亿；龙虎榜机构席位 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿。`;
+
+    console.log(
+      `[capitalFlow] push2直连成功 ${tradeDate}: 主力${mainNetYi}亿, 超大单${superBigNetYi}亿, 散户小单${smallNetYi}亿, 行业${bigMoneySectors.length}+${retailInflowSectors.length}, 个股${bigMoneyStocks.length}+${retailInflowStocks.length}`
+    );
+
+    const payload: MarketCapitalFlowPayload = {
       tradeDate,
-      dataSource: 'fuyao_lhb_only',
-      dataSourceNote: '东财盘后资金流接口暂未响应，当前仅展示同花顺龙虎榜机构/游资净额',
+      dataSource: 'eastmoney_live',
+      dataSourceNote: `东财实时资金流 push2.eastmoney.com（${tradeDate} 四维超大单/大单/中单/小单）+ 同花顺龙虎榜机构席位`,
+      marketTiers: {
+        orgLhbNetYi,
+        hotMoneyLhbNetYi,
+        superBigNetYi,
+        bigNetYi,
+        mainNetYi,
+        midNetYi,
+        smallNetYi,
+        shMainNetYi: numYi(shRow.f62),
+        szMainNetYi: numYi(szRow.f62),
+        cybMainNetYi: cybRow ? numYi(cybRow.f62) : 0,
+        kc50MainNetYi: kcRow ? numYi(kcRow.f62) : 0,
+        label,
+        summary,
+      },
+      bigMoneySectors,
+      retailInflowSectors,
+      bigMoneyStocks,
+      retailInflowStocks,
+    };
+    saveCapFlowCache(payload);
+    return payload;
+  }
+
+  // Fallback 1: cached same-day payload
+  const cached = loadCapFlowCache(tradeDate);
+  if (cached) {
+    return {
+      ...cached,
+      marketTiers: {
+        ...cached.marketTiers,
+        orgLhbNetYi,
+        hotMoneyLhbNetYi,
+      },
+      dataSourceNote: `${cached.dataSourceNote}（东财实时接口短暂波动，已复用当日缓存）`,
+    };
+  }
+
+  // Fallback 2: EastMoney datacenter RPT_DMSK_TS_STOCKNEW (exact SUPERDEAL/BIGDEAL/PRIME_INFLOW)
+  const cols =
+    'SECUCODE,SECURITY_NAME_ABBR,TRADE_DATE,CLOSE_PRICE,CHANGE_RATE,PRIME_INFLOW,SUPERDEAL_INFLOW,SUPERDEAL_OUTFLOW,BIGDEAL_INFLOW,BIGDEAL_OUTFLOW,ORG_PARTICIPATE,PRIME_COST,PRIME_COST_20DAYS';
+  const fetchDc = async (sortDir: -1 | 1) => {
+    const url = `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DMSK_TS_STOCKNEW&columns=${cols}&pageSize=10&sortColumns=PRIME_INFLOW&sortTypes=${sortDir}`;
+    const json = await fetchJsonWithTimeout(url, EM_HEADERS, 8000);
+    return Array.isArray(json?.result?.data) ? json.result.data : [];
+  };
+  const [topInDc, topOutDc] = await Promise.all([fetchDc(-1), fetchDc(1)]);
+  const mapDcRow = (r: any, tag: EntityCapitalFlowItem['tag']): EntityCapitalFlowItem => {
+    const mainNet = round(Number(r.PRIME_INFLOW ?? 0) / 1e8, 2);
+    const superNet =
+      r.SUPERDEAL_INFLOW !== undefined && r.SUPERDEAL_OUTFLOW !== undefined
+        ? round((Number(r.SUPERDEAL_INFLOW) - Number(r.SUPERDEAL_OUTFLOW)) / 1e8, 2)
+        : null;
+    const bigNet =
+      r.BIGDEAL_INFLOW !== undefined && r.BIGDEAL_OUTFLOW !== undefined
+        ? round((Number(r.BIGDEAL_INFLOW) - Number(r.BIGDEAL_OUTFLOW)) / 1e8, 2)
+        : null;
+    return {
+      code: String(r.SECUCODE || ''),
+      name: String(r.SECURITY_NAME_ABBR || ''),
+      pctChange: round(Number(r.CHANGE_RATE ?? 0), 2),
+      mainNetYi: mainNet,
+      mainRatioPct: null,
+      superBigNetYi: superNet,
+      bigNetYi: bigNet,
+      midNetYi: null,
+      smallNetYi: round(-mainNet, 2),
+      smallRatioPct: null,
+      orgParticipatePct:
+        r.ORG_PARTICIPATE !== null && r.ORG_PARTICIPATE !== undefined
+          ? round(Number(r.ORG_PARTICIPATE) * 100, 1)
+          : null,
+      primeCost:
+        r.PRIME_COST !== null && r.PRIME_COST !== undefined ? round(Number(r.PRIME_COST), 2) : null,
+      primeCost20d:
+        r.PRIME_COST_20DAYS !== null && r.PRIME_COST_20DAYS !== undefined
+          ? round(Number(r.PRIME_COST_20DAYS), 2)
+          : null,
+      tag,
+    };
+  };
+
+  const bigMoneyStocksDc = topInDc.map((r: any) => mapDcRow(r, 'big_money')).slice(0, 8);
+  const retailStocksDc = topOutDc.map((r: any) => mapDcRow(r, 'retail_inflow')).slice(0, 8);
+  const dcDate = String(topInDc[0]?.TRADE_DATE || tradeDate).slice(0, 10);
+
+  if (bigMoneyStocksDc.length > 0 || retailStocksDc.length > 0) {
+    return {
+      tradeDate: dcDate,
+      dataSource: 'eastmoney_live',
+      dataSourceNote: `东财主力资金表 RPT_DMSK_TS_STOCKNEW（${dcDate} 个股超大单/大单实时）+ 同花顺龙虎榜机构席位`,
       marketTiers: {
         orgLhbNetYi,
         hotMoneyLhbNetYi,
@@ -473,198 +563,37 @@ export async function fetchCapitalFlowStructure(
         cybMainNetYi: 0,
         kc50MainNetYi: 0,
         label: '仅龙虎榜可得',
-        summary: `龙虎榜机构席位净额 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿，游资席位净额 ${hotMoneyLhbNetYi >= 0 ? '+' : ''}${hotMoneyLhbNetYi.toFixed(2)}亿。`,
+        summary: `龙虎榜机构席位 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿、游资 ${hotMoneyLhbNetYi >= 0 ? '+' : ''}${hotMoneyLhbNetYi.toFixed(2)}亿；东财个股超大单/大单排行已就绪。`,
       },
       bigMoneySectors: [],
       retailInflowSectors: [],
-      bigMoneyStocks: [],
-      retailInflowStocks: [],
+      bigMoneyStocks: bigMoneyStocksDc,
+      retailInflowStocks: retailStocksDc,
     };
   }
 
-  // Note: SH + SZ approximates total two-market flow (do not double-count CYB / KC50)
-  const mainNetYi = round(shFlow.mainNetYi + szFlow.mainNetYi, 2);
-  const superBigNetYi = round(shFlow.superBigNetYi + szFlow.superBigNetYi, 2);
-  const bigNetYi = round(shFlow.bigNetYi + szFlow.bigNetYi, 2);
-  const midNetYi = round(shFlow.midNetYi + szFlow.midNetYi, 2);
-  const smallNetYi = round(shFlow.smallNetYi + szFlow.smallNetYi, 2);
-
-  // 2. Sector-level 4-tier flow across 28 official EastMoney industry codes (gentle batching)
-  const sectorItems: EntityCapitalFlowItem[] = [];
-  for (let i = 0; i < EM_INDUSTRY_SECTORS.length; i += 4) {
-    if (i > 0) await new Promise((r) => setTimeout(r, 120));
-    const chunk = EM_INDUSTRY_SECTORS.slice(i, i + 4);
-    const resList = await Promise.all(
-      chunk.map(async (s) => {
-        const flow = await fetchEmFflow(s.secid);
-        return { meta: s, flow };
-      })
-    );
-    for (const { meta, flow } of resList) {
-      if (!flow) continue;
-      const cleanName = meta.name.replace(/行业$/, '');
-      const aliasMap: Record<string, string[]> = {
-        软件开发: ['计算机设备', 'IT服务', '互联网电商'],
-        电力行业: ['电力'],
-        酿酒行业: ['饮料制造'],
-        房地产开发: ['房地产'],
-        有色金属: ['工业金属', '小金属'],
-        煤炭行业: ['煤炭开采加工'],
-        电子元件: ['消费电子', '其他电子'],
-        互联网服务: ['互联网电商', '文化传媒'],
-        航运港口: ['港口航运'],
-        航天航空: ['军工装备'],
-        家电行业: ['白色家电', '黑色家电'],
-        能源金属: ['小金属', '金属新材料'],
-        农牧饲渔: ['养殖业', '种植业与林业'],
-        航空机场: ['机场航运'],
-        电池: ['电网设备', '汽车零部件'],
-        光伏设备: ['电网设备'],
-        电网设备: ['电力', '自动化设备'],
-      };
-      let pct: number | null =
-        sectorPctMap?.get(meta.name) ?? sectorPctMap?.get(cleanName) ?? null;
-      if (pct === null && aliasMap[meta.name]) {
-        for (const cand of aliasMap[meta.name]) {
-          const hit = sectorPctMap?.get(cand);
-          if (typeof hit === 'number' && Number.isFinite(hit)) {
-            pct = hit;
-            break;
-          }
-        }
-      }
-      const tag: EntityCapitalFlowItem['tag'] =
-        flow.mainNetYi > 0 && flow.superBigNetYi >= -2
-          ? 'big_money'
-          : flow.smallNetYi > 0 && flow.mainNetYi < 0
-            ? 'retail_inflow'
-            : 'mixed';
-      sectorItems.push({
-        code: meta.code,
-        name: meta.name,
-        pctChange: pct ?? 0,
-        mainNetYi: flow.mainNetYi,
-        mainRatioPct: flow.mainRatioPct,
-        superBigNetYi: flow.superBigNetYi,
-        bigNetYi: flow.bigNetYi,
-        midNetYi: flow.midNetYi,
-        smallNetYi: flow.smallNetYi,
-        smallRatioPct: flow.smallRatioPct,
-        tag,
-      });
-    }
-  }
-
-  const bigMoneySectors = [...sectorItems]
-    .sort((a, b) => b.mainNetYi - a.mainNetYi)
-    .slice(0, 8);
-  const retailInflowSectors = [...sectorItems]
-    .sort((a, b) => (b.smallNetYi ?? 0) - (a.smallNetYi ?? 0))
-    .slice(0, 8);
-
-  // 3. Stock-level leaderboards from EastMoney RPT_DMSK_TS_STOCKNEW + exact push2his 4-tier enrichment
-  const flowDate = shFlow.date || tradeDate;
-  const cols =
-    'SECUCODE,SECURITY_NAME_ABBR,TRADE_DATE,CLOSE_PRICE,CHANGE_RATE,PRIME_INFLOW,ORG_PARTICIPATE,PRIME_COST,PRIME_COST_20DAYS';
-  const fetchStocks = async (sortDir: -1 | 1, useDate: boolean) => {
-    const filter = useDate ? `&filter=(TRADE_DATE='${flowDate}')` : '';
-    const url = `https://datacenter-web.eastmoney.com/api/data/v1/get?reportName=RPT_DMSK_TS_STOCKNEW&columns=${cols}&pageSize=10&sortColumns=PRIME_INFLOW&sortTypes=${sortDir}${filter}`;
-    const json = await fetchJsonWithTimeout(url, EM_HEADERS, 8000);
-    return Array.isArray(json?.result?.data) ? json.result.data : [];
-  };
-
-  let [topInRows, topOutRows] = await Promise.all([fetchStocks(-1, true), fetchStocks(1, true)]);
-  if (topInRows.length === 0) {
-    [topInRows, topOutRows] = await Promise.all([fetchStocks(-1, false), fetchStocks(1, false)]);
-  }
-
-  const enrichStocks = async (
-    rows: any[],
-    tag: EntityCapitalFlowItem['tag']
-  ): Promise<EntityCapitalFlowItem[]> => {
-    const results = await Promise.all(
-      rows.slice(0, 8).map(async (r) => {
-        const secucode = String(r.SECUCODE || '').toUpperCase();
-        if (!secucode || secucode.endsWith('.BJ')) return null;
-        const f = await fetchEmFflow(toEmSecid(secucode));
-        return {
-          code: secucode,
-          name: String(r.SECURITY_NAME_ABBR || secucode),
-          pctChange: round(Number(r.CHANGE_RATE ?? 0), 2),
-          mainNetYi: f ? f.mainNetYi : round(Number(r.PRIME_INFLOW ?? 0) / 1e8, 2),
-          mainRatioPct: f?.mainRatioPct ?? null,
-          superBigNetYi: f?.superBigNetYi ?? null,
-          bigNetYi: f?.bigNetYi ?? null,
-          midNetYi: f?.midNetYi ?? null,
-          smallNetYi: f?.smallNetYi ?? null,
-          smallRatioPct: f?.smallRatioPct ?? null,
-          orgParticipatePct:
-            r.ORG_PARTICIPATE !== null && r.ORG_PARTICIPATE !== undefined
-              ? round(Number(r.ORG_PARTICIPATE) * 100, 1)
-              : null,
-          primeCost:
-            r.PRIME_COST !== null && r.PRIME_COST !== undefined ? round(Number(r.PRIME_COST), 2) : null,
-          primeCost20d:
-            r.PRIME_COST_20DAYS !== null && r.PRIME_COST_20DAYS !== undefined
-              ? round(Number(r.PRIME_COST_20DAYS), 2)
-              : null,
-          tag,
-        } as EntityCapitalFlowItem;
-      })
-    );
-    return results.filter((x): x is EntityCapitalFlowItem => x !== null);
-  };
-
-  const [bigMoneyStocksRaw, retailStocksRaw] = await Promise.all([
-    enrichStocks(topInRows, 'big_money'),
-    enrichStocks(topOutRows, 'retail_inflow'),
-  ]);
-
-  const bigMoneyStocks = bigMoneyStocksRaw
-    .sort((a, b) => b.mainNetYi - a.mainNetYi)
-    .slice(0, 8);
-  // Sort retail candidates by actual small-order net inflow descending
-  const retailInflowStocks = retailStocksRaw
-    .sort((a, b) => (b.smallNetYi ?? 0) - (a.smallNetYi ?? 0))
-    .slice(0, 8);
-
-  const label: MarketCapitalFlowPayload['marketTiers']['label'] =
-    mainNetYi >= 150
-      ? '主力机构主导流入'
-      : mainNetYi >= 20
-        ? '大额温和回流'
-        : smallNetYi > 30 && mainNetYi < -50
-          ? '散户接盘警惕'
-          : '多方分歧流出';
-
-  const summary = `两市(${flowDate})主力净额 ${mainNetYi >= 0 ? '+' : ''}${mainNetYi.toFixed(1)}亿（超大单 ${superBigNetYi >= 0 ? '+' : ''}${superBigNetYi.toFixed(1)}亿 / 大单 ${bigNetYi >= 0 ? '+' : ''}${bigNetYi.toFixed(1)}亿），中单 ${midNetYi >= 0 ? '+' : ''}${midNetYi.toFixed(1)}亿，散户小单 ${smallNetYi >= 0 ? '+' : ''}${smallNetYi.toFixed(1)}亿；龙虎榜机构席位 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿。`;
-
-  console.log(`[capitalFlow] 成功拉取 ${flowDate}: 主力${mainNetYi}亿, 散户小单${smallNetYi}亿, 板块${sectorItems.length}个, 个股${bigMoneyStocks.length}+${retailInflowStocks.length}只`);
-
-  const finalResult: MarketCapitalFlowPayload = {
-    tradeDate: flowDate,
-    dataSource: 'eastmoney_live',
-    dataSourceNote: `东财资金流（${flowDate}）+ 同花顺龙虎榜机构席位（因同花顺主力资金 REST 接口仅限端内使用）`,
+  return {
+    tradeDate,
+    dataSource: 'fuyao_lhb_only',
+    dataSourceNote: '东财盘后资金流接口暂未响应，当前仅展示同花顺龙虎榜机构/游资净额',
     marketTiers: {
       orgLhbNetYi,
       hotMoneyLhbNetYi,
-      superBigNetYi,
-      bigNetYi,
-      mainNetYi,
-      midNetYi,
-      smallNetYi,
-      shMainNetYi: shFlow.mainNetYi,
-      szMainNetYi: szFlow.mainNetYi,
-      cybMainNetYi: cybFlow?.mainNetYi ?? 0,
-      kc50MainNetYi: kcFlow?.mainNetYi ?? 0,
-      label,
-      summary,
+      superBigNetYi: 0,
+      bigNetYi: 0,
+      mainNetYi: 0,
+      midNetYi: 0,
+      smallNetYi: 0,
+      shMainNetYi: 0,
+      szMainNetYi: 0,
+      cybMainNetYi: 0,
+      kc50MainNetYi: 0,
+      label: '仅龙虎榜可得',
+      summary: `龙虎榜机构席位净额 ${orgLhbNetYi >= 0 ? '+' : ''}${orgLhbNetYi.toFixed(2)}亿，游资席位净额 ${hotMoneyLhbNetYi >= 0 ? '+' : ''}${hotMoneyLhbNetYi.toFixed(2)}亿。`,
     },
-    bigMoneySectors,
-    retailInflowSectors,
-    bigMoneyStocks,
-    retailInflowStocks,
+    bigMoneySectors: [],
+    retailInflowSectors: [],
+    bigMoneyStocks: [],
+    retailInflowStocks: [],
   };
-  saveCapFlowCache(finalResult);
-  return finalResult;
 }

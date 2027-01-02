@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   LayoutDashboard,
   Target,
+  Layers,
+  ShieldCheck,
   BarChart3,
   Activity,
   Compass,
@@ -10,13 +12,16 @@ import {
   RefreshCw,
   Menu,
   X,
+  TrendingUp,
 } from 'lucide-react';
 import type {
   AppSettings,
   DeepAnalysisReport,
+  EtfQuantPayload,
   MarketOverviewPayload,
   PushLogEntry,
   SectorScore,
+  StockQuantPayload,
 } from './types/market';
 import { OverviewView } from './components/OverviewView';
 import { SectorsView } from './components/SectorsView';
@@ -25,12 +30,18 @@ import { ReportForecastView } from './components/ReportForecastView';
 import { SchedulerDingTalkView } from './components/SchedulerDingTalkView';
 import { TopBottomPositionView } from './components/TopBottomPositionView';
 import { TradePlanView } from './components/TradePlanView';
+import { EtfQuantView } from './components/EtfQuantView';
+import { StockQuantView } from './components/StockQuantView';
+import { PortfolioRiskView } from './components/PortfolioRiskView';
 
-type TabKey = 'overview' | 'plan' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk';
+type TabKey = 'overview' | 'plan' | 'etf' | 'stock' | 'portfolio' | 'sectors' | 'emotion' | 'positions' | 'report' | 'dingtalk';
 
 const NAV_ITEMS: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: 'overview', label: '收盘总览', icon: LayoutDashboard },
   { key: 'plan', label: '决策执行', icon: Target },
+  { key: 'etf', label: 'ETF量化', icon: Layers },
+  { key: 'stock', label: '股票量化', icon: TrendingUp },
+  { key: 'portfolio', label: '实盘与风控', icon: ShieldCheck },
   { key: 'sectors', label: '板块评分', icon: BarChart3 },
   { key: 'emotion', label: '情绪与资金', icon: Activity },
   { key: 'positions', label: '顶底与仓位', icon: Compass },
@@ -41,6 +52,9 @@ const NAV_ITEMS: { key: TabKey; label: string; icon: typeof LayoutDashboard }[] 
 const TAB_TITLES: Record<TabKey, string> = {
   overview: '收盘量化总览',
   plan: '次日交易执行方案（私阅 · 不入抖音合图）',
+  etf: '多资产 ETF 量化轮动决策（私阅 · 不入抖音合图）',
+  stock: '全市场 A 股多因子量化系统（私阅 · 不入抖音合图）',
+  portfolio: '实盘持仓账本、回撤熔断与定期复盘（私阅 · 不入抖音合图）',
   sectors: '行业板块五维量化评分',
   emotion: '指数情绪打分与短线资金生态',
   positions: '顶底量化定位与阶梯仓位分布',
@@ -53,6 +67,12 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   const [market, setMarket] = useState<MarketOverviewPayload | null>(null);
+  const [etfQuant, setEtfQuant] = useState<EtfQuantPayload | null>(null);
+  const [etfLoading, setEtfLoading] = useState(false);
+  const [etfError, setEtfError] = useState<string | null>(null);
+  const [stockQuant, setStockQuant] = useState<StockQuantPayload | null>(null);
+  const [stockLoading, setStockLoading] = useState(false);
+  const [stockError, setStockError] = useState<string | null>(null);
   const [reports, setReports] = useState<DeepAnalysisReport[]>([]);
   const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -64,6 +84,48 @@ export default function App() {
   const [generating, setGenerating] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
+
+  const loadStockQuant = useCallback(async (forceRefresh = false) => {
+    setStockLoading(true);
+    setStockError(null);
+    try {
+      const res = await fetch(`/api/stock/quant${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || '股票量化接口暂不可用');
+      }
+      const data = (await res.json()) as StockQuantPayload;
+      setStockQuant(data);
+    } catch (err) {
+      setStockError(err instanceof Error ? err.message : '加载股票量化数据失败');
+    } finally {
+      setStockLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'stock' && !stockQuant && !stockLoading) {
+      loadStockQuant(false);
+    }
+  }, [activeTab, stockQuant, stockLoading, loadStockQuant]);
+
+  const loadEtfQuant = useCallback(async (forceRefresh = false) => {
+    setEtfLoading(true);
+    setEtfError(null);
+    try {
+      const res = await fetch(`/api/etf/quant${forceRefresh ? '?refresh=1' : ''}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'ETF 量化接口暂不可用');
+      }
+      const data = (await res.json()) as EtfQuantPayload;
+      setEtfQuant(data);
+    } catch (err) {
+      setEtfError(err instanceof Error ? err.message : '加载 ETF 量化数据失败');
+    } finally {
+      setEtfLoading(false);
+    }
+  }, []);
 
   const loadAll = useCallback(async (forceRefresh = false) => {
     try {
@@ -103,11 +165,13 @@ export default function App() {
 
   useEffect(() => {
     loadAll(false);
-  }, [loadAll]);
+    loadEtfQuant(false);
+  }, [loadAll, loadEtfQuant]);
 
   const handleRefresh = () => {
     setRefreshing(true);
     loadAll(true);
+    loadEtfQuant(true);
   };
 
   const handleSelectSector = (sec: SectorScore) => {
@@ -355,7 +419,29 @@ export default function App() {
                 />
               )}
               {activeTab === 'plan' && (
-                <TradePlanView plan={market.decisionInsights?.tradePlan} />
+                <TradePlanView
+                  plan={market.decisionInsights?.tradePlan}
+                  history={market.decisionInsights?.tradePlanHistory}
+                />
+              )}
+              {activeTab === 'etf' && (
+                <EtfQuantView
+                  data={etfQuant}
+                  loading={etfLoading}
+                  error={etfError}
+                  onRefresh={() => loadEtfQuant(true)}
+                />
+              )}
+              {activeTab === 'stock' && (
+                <StockQuantView
+                  data={stockQuant}
+                  loading={stockLoading}
+                  error={stockError}
+                  onRefresh={() => loadStockQuant(true)}
+                />
+              )}
+              {activeTab === 'portfolio' && (
+                <PortfolioRiskView tradeDate={market.tradeDate} />
               )}
               {activeTab === 'sectors' && (
                 <SectorsView

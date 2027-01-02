@@ -925,6 +925,7 @@ export interface TradePlanSampleStock {
   name: string;
   pctChange: number | null;
   tag: string;
+  stockKind: '趋势中军' | '连板分歧' | '防守红利';
   note: string;
 }
 
@@ -937,10 +938,14 @@ export interface TradePlanPick {
   suggestedStyle: string;
   entryCondition: string;
   invalidCondition: string;
+  takeProfitLowPct: number;
+  takeProfitHighPct: number;
   takeProfitPctText: string;
+  stopLossPct: number;
   stopLossPctText: string;
   riskRewardRatio: string;
   holdingPeriod: string;
+  pulseRiskFlag: boolean;
   logicSummary: string;
   logicTags: string[];
   sampleStocks: TradePlanSampleStock[];
@@ -989,6 +994,8 @@ export interface TradePlanPayload {
   expectedGainPct: number;
   maxStopLossPct: number;
   portfolioRiskReward: string;
+  executionCostsNote: string;
+  tPlusOneRules: string[];
   picks: TradePlanPick[];
   avoidList: TradePlanAvoidItem[];
   takeProfitRules: TradePlanRuleItem[];
@@ -996,6 +1003,583 @@ export interface TradePlanPayload {
   logicPillars: TradePlanLogicPillar[];
   nextDayScenarios: TradePlanScenario[];
   complianceNotice: string;
+}
+
+export interface TradePlanHistoryPickSnapshot {
+  sectorName: string;
+  role: '主线核心' | '低位补涨' | '防守对冲';
+  targetWeightPct: number;
+  stopLossPct: number;
+  takeProfitLowPct: number;
+  takeProfitHighPct: number;
+}
+
+export interface TradePlanHistoryEvaluation {
+  evalTradeDate: string;
+  shReturnPct: number;
+  weightedPickReturnPct: number;
+  avgAvoidReturnPct: number | null;
+  excessVsShPct: number;
+  avoidAlphaPct: number | null;
+  simulatedNetReturnPct: number; // after centerPct exposure and realistic round-trip costs
+  costDeductedPct: number;
+  hitStopLoss: boolean;
+  hitTakeProfit: boolean;
+  verdict: '精准命中' | '跑赢基准' | '震荡持平' | '策略失效';
+  sectorDetails: Array<{
+    sectorName: string;
+    weightPct: number;
+    pctChange: number | null;
+  }>;
+  lesson: string;
+}
+
+export interface TradePlanHistoryEntry {
+  tradeDate: string;
+  savedAt: string;
+  actionStance: TradePlanPayload['actionStance'];
+  centerPct: number;
+  riskCapPct: number;
+  shClose: number;
+  holdingCycleLabel: string;
+  picks: TradePlanHistoryPickSnapshot[];
+  avoidSectors: string[];
+  status: 'evaluated' | 'pending';
+  evaluation: TradePlanHistoryEvaluation | null;
+}
+
+export interface TradePlanHistorySummary {
+  totalRecorded: number;
+  evaluatedCount: number;
+  pendingCount: number;
+  sectorWinRatePct: number | null; // % evaluated days with weightedPickReturnPct > 0
+  beatShRatePct: number | null; // % evaluated days where simulatedNetReturnPct >= shReturnPct
+  avoidEffectiveRatePct: number | null; // % where picks outperformed avoided sectors
+  cumulativePlanPct: number;
+  cumulativeShPct: number;
+  excessCumulativePct: number;
+  maxDrawdownPct: number;
+  avgPickReturnPct: number | null;
+  avgAvoidReturnPct: number | null;
+  entries: TradePlanHistoryEntry[]; // newest first
+}
+
+export type EtfProfileKey = 'allweather' | 'balanced' | 'growth';
+
+export type EtfAssetBucket = 'core' | 'growth' | 'dividend' | 'sector' | 'safe' | 'bond' | 'global';
+
+export interface EtfMeta {
+  secid: string;
+  code: string;
+  name: string;
+  shortName: string;
+  bucket: EtfAssetBucket;
+  bucketLabel: string;
+  poolTag?: 'macro' | 'satellite' | 'bond';
+  isQdii?: boolean;
+  isT0?: boolean;
+}
+
+export interface EtfQdiiPremium {
+  code: string;
+  name: string;
+  close: number;
+  nav: number;
+  navDate: string;
+  premiumPct: number;
+  subscribeStatus: string;
+  redeemStatus: string;
+  riskLevel: 'normal' | 'caution' | 'high_risk';
+  isBlockedHighPremium: boolean;
+  alternativeHint: string | null;
+  source?: 'fuyao_live' | 'eastmoney_fallback';
+}
+
+export interface EtfDriftMonitor {
+  rolling60dSharpe: number;
+  rolling120dSharpe: number;
+  rolling60dDdPct: number;
+  rolling120dDdPct: number;
+  histSharpeP25: number;
+  histSharpeMedian: number;
+  histDdP75Pct: number;
+  status: 'healthy' | 'watch' | 'drift_alert';
+  statusLabel: '状态健康' | '波动关注' | '参数偏离预警';
+  diagnosis: string;
+}
+
+export interface EtfAssetSignal {
+  code: string;
+  name: string;
+  shortName: string;
+  bucket: EtfAssetBucket;
+  bucketLabel: string;
+  poolTag: 'macro' | 'satellite' | 'bond';
+  isQdii: boolean;
+  isT0: boolean;
+  availableFrom: string;
+  close: number;
+  pct1d: number;
+  ret20dPct: number;
+  ret60dPct: number;
+  r2: number;
+  annSlopePct: number;
+  score: number;
+  vol20dPct: number;
+  rsi14: number;
+  ma20: number;
+  maTrend: number;
+  biasMa20Pct: number;
+  trendPass: boolean;
+  coolPass: boolean;
+  eligible: boolean;
+  filterReason: string;
+  prevWeightPct: number;
+  targetWeightPct: number;
+  deltaWeightPct: number;
+  action: '买入' | '加仓' | '继续持有' | '减仓' | '卖出换出' | '观望';
+  stopLossPrice: number;
+  trailingRule: string;
+  entryPriceHint: string;
+  qdiiPremiumPct?: number | null;
+  qdiiNavDate?: string | null;
+  qdiiSubscribeStatus?: string | null;
+  qdiiRiskLevel?: 'normal' | 'caution' | 'high_risk' | null;
+  qdiiAlternativeHint?: string | null;
+}
+
+export interface EtfYearlyReturn {
+  year: string;
+  strategyPct: number;
+  benchmarkPct: number;
+  excessPct: number;
+}
+
+export interface EtfMonthlyReturn {
+  month: string; // e.g. '2026-01'
+  label: string; // e.g. '01月'
+  strategyPct: number;
+  benchmarkPct: number;
+  excessPct: number;
+  topHolding: string;
+}
+
+export interface EtfEquityPoint {
+  date: string;
+  strategyNav: number;
+  benchmarkNav: number;
+  drawdownPct: number;
+  riskWeightPct?: number;
+  bondWeightPct?: number;
+}
+
+export interface EtfTradeRecord {
+  code: string;
+  name: string;
+  entryDate: string;
+  exitDate: string;
+  entryPrice: number;
+  exitPrice: number;
+  holdingDays: number;
+  netReturnPct: number;
+  exitReason: '移动止损' | '动量轮换' | '趋势破位';
+}
+
+export interface EtfBacktestMetrics {
+  startDate: string;
+  endDate: string;
+  tradingDays: number;
+  years: number;
+  cagrPct: number;
+  totalReturnPct: number;
+  maxDrawdownPct: number;
+  sharpeRatio: number;
+  calmarRatio: number;
+  tradeCount: number;
+  winCount: number;
+  winRatePct: number;
+  profitFactor: number;
+  avgHoldingDays: number;
+  avgAnnualTurnover: number; // one-way annual turnover multiple (e.g., 22.5x)
+  totalCostPct: number;
+  execModeLabel: string;
+  closeFillCagrPct: number;
+  closeFillMaxDdPct: number;
+  highCostCagrPct: number; // stress-tested at 0.20% round-trip cost
+  benchmarkCagrPct: number;
+  benchmarkTotalPct: number;
+  benchmarkMaxDrawdownPct: number;
+  excessCagrPct: number;
+  oosFirstHalfCagrPct: number;
+  oosSecondHalfCagrPct: number;
+  oosFirstHalfDdPct: number;
+  oosSecondHalfDdPct: number;
+  seg2015_2018CagrPct: number | null;
+  seg2019_2022CagrPct: number | null;
+  seg2023_2025CagrPct: number | null;
+  focusYear: string; // e.g. '2026'
+  focusYearPct: number;
+  focusYearBenchPct: number;
+  positiveYearsCount: number;
+  yearlyReturns: EtfYearlyReturn[];
+  monthlyFocusYear: EtfMonthlyReturn[];
+}
+
+export interface EtfStrategyResult {
+  key: EtfProfileKey;
+  label: string;
+  tagline: string;
+  paramsSummary: string;
+  rebalanceDate: string;
+  nextRebalanceHint: string;
+  regimeStatus: '风险进攻' | '均衡配置' | '防守避险';
+  summary: string;
+  costNote: string;
+  metrics: EtfBacktestMetrics;
+  driftMonitor: EtfDriftMonitor;
+  activeActions: EtfAssetSignal[]; // held or target > 0 or selling
+  universeTable: EtfAssetSignal[]; // all 17 ETFs sorted by score (bonds tagged cleanly)
+  equityCurve: EtfEquityPoint[]; // downsampled cleanly (~180 points)
+  recentTrades: EtfTradeRecord[];
+}
+
+export interface EtfQuantPayload {
+  tradeDate: string;
+  dataSource: 'fuyao_live' | 'eastmoney_live' | 'cached_local' | 'unavailable';
+  dataSourceNote: string;
+  universeCount: number;
+  riskUniverseCount: number;
+  bondUniverseCount: number;
+  commonStartDate: string;
+  commonEndDate: string;
+  commonDays: number;
+  defaultProfile: EtfProfileKey;
+  frontierAuditNote: string;
+  qdiiPremiums: EtfQdiiPremium[];
+  profiles: Record<EtfProfileKey, EtfStrategyResult>;
+  complianceNotice: string;
+}
+
+export type StockProfileKey = 'defensive' | 'balanced' | 'growth';
+
+export interface StockUniverseMeta {
+  code: string;
+  name: string;
+  sector: string;
+  styleTag: 'dividend' | 'quality' | 'cyclical' | 'growth' | 'tech' | 'bond';
+  isBond?: boolean;
+  isSecularDragger?: boolean; // intentionally included classic drawdown/loser stock to reduce cherry-picking bias
+}
+
+export interface StockFactorRanks {
+  ivol20: number;
+  negMax20: number;
+  intradayRev20: number;
+  residRev20: number;
+  negMa60: number;
+  pvCorr20: number;
+  amtCv20: number;
+}
+
+export interface FactorIcSummary {
+  key: string;
+  label: string;
+  category: '波动/反彩票' | '反转/均值回归' | '量价/换手' | '规模/流动性';
+  rankIcPct: number;
+  icir: number;
+  isIcPct: number;
+  oosIcPct: number;
+  small40IcPct: number;
+  longShortAnnPct: number;
+  weightBalancedPct: number;
+  weightGrowthPct: number;
+}
+
+export interface FullMarketSnapshotSummary {
+  liveTotalCount: number;
+  sampledBacktestCount: number;
+  sampleRule: string;
+  capOver1000Yi: number;
+  cap300To1000Yi: number;
+  cap100To300Yi: number;
+  cap50To100Yi: number;
+  capUnder50Yi: number;
+  boardCounts: Record<string, number>;
+  medianDailyAmtYi: number;
+  universeAvgRet2025Pct: number;
+  universeAvgRet2026Pct: number;
+  universeMedianRet2026Pct: number;
+  noSmallCapAblationCagrPct: number;
+  noSmallCapAblationDdPct: number;
+  pureUnhedgedCagrPct: number;
+  pureUnhedgedDdPct: number;
+  goldHedgeDefCagrPct: number;
+  goldHedgeDefDdPct: number;
+  goldHedgeGrwCagrPct: number;
+  goldHedgeGrwDdPct: number;
+  legacy56Note: string;
+}
+
+export interface StockAssetSignal {
+  code: string;
+  name: string;
+  sector: string;
+  styleTag: StockUniverseMeta['styleTag'];
+  isBond?: boolean;
+  board?: string;
+  mktcapYi?: number;
+  pe?: number;
+  pb?: number;
+  amt20Yi?: number;
+  factorRanks?: StockFactorRanks;
+  close: number;
+  pctChange1d: number;
+  ret20dPct: number;
+  ret60dPct: number;
+  olsMomentumPct: number;
+  rSquared: number;
+  compositeScore: number;
+  annVolPct: number;
+  ma60: number;
+  aboveMa60: boolean;
+  limitPct: number;
+  status: '入选持仓' | '趋势合格' | '均线下方' | '新股观察' | '国债防御' | '停牌';
+  action: '买入' | '加仓' | '减仓' | '卖出换出' | '持有不动' | '观察';
+  currentWeightPct: number;
+  targetWeightPct: number;
+  deltaWeightPct: number;
+  reason: string;
+}
+
+export interface StockTradeRecord {
+  entryDate: string;
+  exitDate: string;
+  code: string;
+  name: string;
+  sector: string;
+  holdingDays: number;
+  returnPct: number;
+  exitReason: string;
+}
+
+export interface StockBacktestMetrics {
+  startDate: string;
+  endDate: string;
+  tradingDays: number;
+  years: number;
+  cagrPct: number;
+  highCostCagrPct: number; // 0.40% RT stress test
+  cashOnlyCagrPct: number; // comparison with 0% idle cash instead of Treasury Bond ETF shield
+  cashOnlyMaxDdPct: number;
+  totalReturnPct: number;
+  maxDrawdownPct: number;
+  sharpeRatio: number;
+  calmarRatio: number;
+  phaseAvgCagrPct: number;
+  phaseAvgMaxDdPct: number;
+  phaseWorstMaxDdPct: number;
+  phaseCount: number;
+  tradeCount: number;
+  winCount: number;
+  winRatePct: number;
+  profitFactor: number;
+  avgHoldingDays: number;
+  avgAnnualTurnover: number;
+  totalCostPct: number;
+  blockedLimitUpCount: number;
+  blockedLimitDownCount: number;
+  blockedT1Count: number;
+  blockedSuspendedCount: number;
+  benchmarkCagrPct: number;
+  benchmarkTotalPct: number;
+  benchmarkMaxDrawdownPct: number;
+  excessCagrPct: number;
+  isFirstHalfCagrPct: number;
+  oosSecondHalfCagrPct: number;
+  isFirstHalfDdPct: number;
+  oosSecondHalfDdPct: number;
+  focusYear: string;
+  focusYearPct: number;
+  focusYearH1Pct: number;
+  focusYearH2Pct: number;
+  focusYearBenchPct: number;
+  positiveYearsCount: number;
+  yearlyReturns: EtfYearlyReturn[];
+  monthlyFocusYear: EtfMonthlyReturn[];
+}
+
+export interface StockStrategyResult {
+  key: StockProfileKey;
+  label: string;
+  tagline: string;
+  paramsSummary: string;
+  rebalanceDate: string;
+  nextRebalanceHint: string;
+  regimeStatus: '风险进攻' | '均衡配置' | '防守避险';
+  equityExposurePct: number;
+  bondExposurePct: number;
+  breadthAboveMa60Pct: number;
+  summary: string;
+  costNote: string;
+  metrics: StockBacktestMetrics;
+  activeActions: StockAssetSignal[];
+  universeTable: StockAssetSignal[];
+  equityCurve: EtfEquityPoint[];
+  recentTrades: StockTradeRecord[];
+}
+
+export interface StockQuantPayload {
+  tradeDate: string;
+  dataSource: 'fuyao_live' | 'tencent_live' | 'cached_local' | 'unavailable';
+  dataSourceNote: string;
+  engineMode?: 'full_market_multifactor' | 'core56_legacy';
+  liveUniverseCount?: number;
+  stockUniverseCount: number;
+  bondUniverseCount: number;
+  commonStartDate: string;
+  commonEndDate: string;
+  commonDays: number;
+  defaultProfile: StockProfileKey;
+  researchLimitsNote: string;
+  factorIcTable?: FactorIcSummary[];
+  fullMarketMeta?: FullMarketSnapshotSummary;
+  profiles: Record<StockProfileKey, StockStrategyResult>;
+  complianceNotice: string;
+}
+
+export interface PortfolioPosition {
+  code: string;
+  name: string;
+  assetType: 'etf' | 'stock';
+  shares: number;
+  costPrice: number;
+  lastPrice: number;
+  peakPrice: number;
+  entryDate: string;
+  note?: string;
+}
+
+export interface PortfolioFillRecord {
+  id: string;
+  date: string;
+  code: string;
+  name: string;
+  side: 'buy' | 'sell';
+  shares: number;
+  plannedPrice: number;
+  actualPrice: number;
+  slippageBps: number;
+  feeYuan: number;
+  note?: string;
+}
+
+export interface PortfolioLedger {
+  updatedAt: string;
+  totalCapital: number;
+  monthStartEquity: number;
+  positions: PortfolioPosition[];
+  fills: PortfolioFillRecord[];
+}
+
+export interface PortfolioPositionValued extends PortfolioPosition {
+  marketValue: number;
+  costValue: number;
+  pnlYuan: number;
+  pnlPct: number;
+  weightPct: number;
+  drawdownFromPeakPct: number;
+  trailingStopPrice: number;
+  stopTriggered: boolean;
+}
+
+export interface PortfolioOrderSuggestion {
+  code: string;
+  name: string;
+  action: '买入' | '加仓' | '减仓' | '卖出换出' | '持有不动';
+  targetWeightPct: number;
+  currentWeightPct: number;
+  deltaWeightPct: number;
+  refPrice: number;
+  deltaShares: number; // rounded to 100-share lots
+  estAmountYuan: number;
+  qdiiWarning: string | null;
+}
+
+export interface PortfolioValuationSummary {
+  totalEquity: number;
+  holdingsValue: number;
+  cashAvailable: number;
+  exposurePct: number;
+  totalPnlYuan: number;
+  totalPnlPct: number;
+  monthlyDrawdownPct: number; // negative when below monthStartEquity
+  avgSlippageBps: number | null;
+  valuedPositions: PortfolioPositionValued[];
+  orderSuggestions: PortfolioOrderSuggestion[];
+}
+
+export interface RiskGovernanceVote {
+  module: string;
+  reading: string;
+  suggestedCapPct: number;
+  tone: 'bull' | 'neutral' | 'bear';
+  weight: number;
+}
+
+export interface RiskGovernanceSummary {
+  unifiedMaxExposurePct: number;
+  circuitBreakerLevel: 'normal' | 'caution' | 'halved';
+  circuitBreakerLabel: '风控正常' | '黄灯降档' | '红灯熔断减半';
+  monthlyDrawdownPct: number;
+  baseMaxExposurePct: number;
+  reason: string;
+  actionChecklist: string[];
+  moduleVotes: RiskGovernanceVote[];
+}
+
+export interface PeriodicReviewPeriod {
+  periodKey: string;
+  label: string;
+  kind: 'week' | 'month';
+  tradeDaysCount: number;
+  planReturnPct: number | null;
+  shReturnPct: number | null;
+  excessPct: number | null;
+  etfReturnPct: number | null;
+  winRatePct: number | null;
+  topHolding: string | null;
+  note: string;
+}
+
+export interface PeriodicReviewPayload {
+  generatedAt: string;
+  weekly: PeriodicReviewPeriod[];
+  monthly: PeriodicReviewPeriod[];
+  driftSummary: {
+    profileLabel: string;
+    status: EtfDriftMonitor['status'];
+    statusLabel: EtfDriftMonitor['statusLabel'];
+    diagnosis: string;
+    rolling60dSharpe: number;
+    rolling120dSharpe: number;
+    rolling60dDdPct: number;
+  } | null;
+}
+
+export interface ApiHealthCheckItem {
+  key: string;
+  name: string;
+  ok: boolean;
+  latencyMs: number;
+  detail: string;
+}
+
+export interface ApiHealthSummary {
+  checkedAt: string;
+  allOk: boolean;
+  okCount: number;
+  totalCount: number;
+  checks: ApiHealthCheckItem[];
 }
 
 export interface DecisionInsightsPayload {
@@ -1021,6 +1605,8 @@ export interface DecisionInsightsPayload {
   institutionalFutures?: InstitutionalFuturesPayload;
   capitalFlowStructure?: MarketCapitalFlowPayload;
   tradePlan?: TradePlanPayload;
+  tradePlanHistory?: TradePlanHistorySummary;
+  etfQuant?: EtfQuantPayload;
 }
 
 export interface MarketOverviewPayload {

@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { Check, Copy } from 'lucide-react';
-import type { TradePlanPayload } from '../types/market';
+import type { TradePlanHistorySummary, TradePlanPayload } from '../types/market';
 import { buildTradePlanDingTalkMarkdown } from '../lib/tradePlanEngine';
 
 interface TradePlanViewProps {
   plan?: TradePlanPayload | null;
+  history?: TradePlanHistorySummary | null;
 }
 
-export function TradePlanView({ plan }: TradePlanViewProps) {
+export function TradePlanView({ plan, history }: TradePlanViewProps) {
   const [copied, setCopied] = useState(false);
 
   if (!plan) {
@@ -31,7 +32,7 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
 
   const handleCopy = async () => {
     try {
-      const text = buildTradePlanDingTalkMarkdown(plan, '收评');
+      const text = buildTradePlanDingTalkMarkdown(plan, '收评', history ?? undefined);
       await navigator.clipboard.writeText(text);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
@@ -179,6 +180,12 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
                       {pick.sectorName}
                     </h4>
                     <span className={`text-xs font-medium ${roleColor}`}>{pick.role}</span>
+                    {pick.pulseRiskFlag && (
+                      <>
+                        <span className="text-slate-300" aria-hidden="true">·</span>
+                        <span className="text-xs font-medium text-[#B45309]">防脉冲一日游</span>
+                      </>
+                    )}
                     <span className="text-slate-300" aria-hidden="true">·</span>
                     <span className="text-xs text-slate-500 font-mono tabular-nums">
                       五维评分 {pick.sectorScore}
@@ -220,6 +227,9 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
                                   {st.code.replace(/\.(SH|SZ|BJ)$/i, '')}
                                 </span>
                               )}
+                              <span className="text-[11px] font-normal text-slate-500 ml-1.5">
+                                {st.stockKind}
+                              </span>
                             </span>
                             <span className="text-slate-500 font-mono tabular-nums">
                               {st.pctChange !== null
@@ -296,6 +306,27 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
             </div>
           </div>
         </div>
+
+        {(plan.tPlusOneRules?.length > 0 || plan.executionCostsNote) && (
+          <div className="mt-5 pt-4 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+            {plan.tPlusOneRules?.length > 0 && (
+              <div className="lg:col-span-8 space-y-1">
+                <div className="font-medium text-slate-900">T+1 实盘摩擦与风控约束</div>
+                <ul className="space-y-1 text-slate-600 list-disc list-inside leading-relaxed">
+                  {plan.tPlusOneRules.map((rule) => (
+                    <li key={rule}>{rule}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            {plan.executionCostsNote && (
+              <div className="lg:col-span-4 space-y-1">
+                <div className="font-medium text-slate-900">交易成本测算口径</div>
+                <p className="text-slate-600 leading-relaxed">{plan.executionCostsNote}</p>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Row 4: Core Buy/Sell Logic + Holding Cycle + Next-Day Open Scenarios */}
@@ -383,9 +414,239 @@ export function TradePlanView({ plan }: TradePlanViewProps) {
         </section>
       )}
 
+      {/* Row 7: Real Historical Execution Plan Review Ledger */}
+      <section className="bg-white border border-slate-200 rounded-lg overflow-hidden">
+        <div className="px-6 py-4 border-b border-slate-100 flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <h3 className="text-base font-semibold text-slate-900">06. 历史执行方案复盘</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              每日收盘自动锁定当日执行卡，次日收市后以真实板块涨跌幅与上证基准核验（扣除约 0.24% 双边摩擦成本，绝无虚构胜率）
+            </p>
+          </div>
+          <span className="text-xs font-mono tabular-nums text-slate-500">
+            累计归档 {history?.totalRecorded ?? 0} 期 · 已核验 {history?.evaluatedCount ?? 0} 期 · 待核验 {history?.pendingCount ?? 0} 期
+          </span>
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="px-6 py-4 grid grid-cols-2 sm:grid-cols-4 gap-6 border-b border-slate-100 bg-slate-50/40">
+          <div>
+            <div className="text-xs text-slate-500">精选方向胜率</div>
+            <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+              {history && history.sectorWinRatePct !== null
+                ? `${history.sectorWinRatePct.toFixed(1)}%`
+                : '待结算'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+              {history && history.avgPickReturnPct !== null
+                ? `均收 ${history.avgPickReturnPct >= 0 ? '+' : ''}${history.avgPickReturnPct}%`
+                : '需次日收盘核验'}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">跑赢沪指比例</div>
+            <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+              {history && history.beatShRatePct !== null
+                ? `${history.beatShRatePct.toFixed(1)}%`
+                : '待结算'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+              {history && history.evaluatedCount > 0
+                ? `超额 ${history.excessCumulativePct >= 0 ? '+' : ''}${history.excessCumulativePct}%`
+                : '与上证指数同口径对比'}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">回避清单有效性</div>
+            <div className="text-xl font-mono font-semibold tabular-nums text-slate-900 mt-0.5">
+              {history && history.avoidEffectiveRatePct !== null
+                ? `${history.avoidEffectiveRatePct.toFixed(1)}%`
+                : '待结算'}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+              {history && history.avgAvoidReturnPct !== null
+                ? `回避均涨 ${history.avgAvoidReturnPct >= 0 ? '+' : ''}${history.avgAvoidReturnPct}%`
+                : '精选 vs 回避方向差值'}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-xs text-slate-500">累计模拟净收益 / 最大回撤</div>
+            <div className="text-xl font-mono font-semibold tabular-nums mt-0.5">
+              {history && history.evaluatedCount > 0 ? (
+                <>
+                  <span
+                    className={
+                      history.cumulativePlanPct >= 0 ? 'text-[#C81E1E]' : 'text-[#0E7C5A]'
+                    }
+                  >
+                    {history.cumulativePlanPct >= 0 ? '+' : ''}
+                    {history.cumulativePlanPct.toFixed(2)}%
+                  </span>
+                  <span className="text-slate-300 mx-1.5">/</span>
+                  <span className="text-slate-700 text-base">
+                    {history.maxDrawdownPct.toFixed(2)}%
+                  </span>
+                </>
+              ) : (
+                <span className="text-slate-900">0.00% / 0.00%</span>
+              )}
+            </div>
+            <div className="text-[11px] text-slate-400 font-mono tabular-nums mt-0.5">
+              {history && history.evaluatedCount > 0
+                ? `同期沪指 ${history.cumulativeShPct >= 0 ? '+' : ''}${history.cumulativeShPct.toFixed(2)}%`
+                : '首期核验后自动滚动累计'}
+            </div>
+          </div>
+        </div>
+
+        {/* Ledger Table */}
+        {history && history.entries.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse">
+              <thead>
+                <tr className="border-b border-slate-100 text-xs text-slate-500 font-medium">
+                  <th className="py-2.5 px-6 whitespace-nowrap">方案日期</th>
+                  <th className="py-2.5 px-3 whitespace-nowrap">姿态 / 仓位</th>
+                  <th className="py-2.5 px-3">精选方向（权重）</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">精选加权</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">扣费净收</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">同期沪指</th>
+                  <th className="py-2.5 px-3 text-right whitespace-nowrap">回避均值</th>
+                  <th className="py-2.5 px-4 whitespace-nowrap">核验结论</th>
+                  <th className="py-2.5 px-6">复盘要点</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-xs">
+                {history.entries.map((entry) => {
+                  const ev = entry.evaluation;
+                  const verdictClass =
+                    !ev
+                      ? 'text-[#B45309]'
+                      : ev.verdict === '精准命中'
+                        ? 'text-[#C81E1E] font-medium'
+                        : ev.verdict === '跑赢基准'
+                          ? 'text-slate-900 font-medium'
+                          : ev.verdict === '策略失效'
+                            ? 'text-[#0E7C5A] font-medium'
+                            : 'text-slate-600';
+                  return (
+                    <tr key={entry.tradeDate} className="hover:bg-slate-50/70 align-top">
+                      <td className="py-3 px-6 font-mono tabular-nums text-slate-900 whitespace-nowrap">
+                        <div>{entry.tradeDate}</div>
+                        {ev && (
+                          <div className="text-[11px] text-slate-400">
+                            核验 {ev.evalTradeDate}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <div className="text-slate-800">{entry.actionStance}</div>
+                        <div className="text-[11px] font-mono tabular-nums text-slate-400">
+                          {entry.centerPct}%
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-slate-700 min-w-[200px]">
+                        {entry.picks
+                          .map((p) => `${p.sectorName}(${p.targetWeightPct}%)`)
+                          .join(' · ')}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {ev ? (
+                          <span
+                            className={
+                              ev.weightedPickReturnPct >= 0
+                                ? 'text-[#C81E1E]'
+                                : 'text-[#0E7C5A]'
+                            }
+                          >
+                            {ev.weightedPickReturnPct >= 0 ? '+' : ''}
+                            {ev.weightedPickReturnPct.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {ev ? (
+                          <span
+                            className={
+                              ev.simulatedNetReturnPct >= 0
+                                ? 'text-[#C81E1E]'
+                                : 'text-[#0E7C5A]'
+                            }
+                          >
+                            {ev.simulatedNetReturnPct >= 0 ? '+' : ''}
+                            {ev.simulatedNetReturnPct.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {ev ? (
+                          <span
+                            className={ev.shReturnPct >= 0 ? 'text-[#C81E1E]' : 'text-[#0E7C5A]'}
+                          >
+                            {ev.shReturnPct >= 0 ? '+' : ''}
+                            {ev.shReturnPct.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono tabular-nums whitespace-nowrap">
+                        {ev && ev.avgAvoidReturnPct !== null ? (
+                          <span
+                            className={
+                              ev.avgAvoidReturnPct >= 0 ? 'text-[#C81E1E]' : 'text-[#0E7C5A]'
+                            }
+                          >
+                            {ev.avgAvoidReturnPct >= 0 ? '+' : ''}
+                            {ev.avgAvoidReturnPct.toFixed(2)}%
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">—</span>
+                        )}
+                      </td>
+                      <td className={`py-3 px-4 whitespace-nowrap ${verdictClass}`}>
+                        {ev ? (
+                          <div>
+                            <span>{ev.verdict}</span>
+                            {ev.hitTakeProfit && (
+                              <span className="text-[11px] text-[#C81E1E] ml-1">·达止盈</span>
+                            )}
+                            {ev.hitStopLoss && (
+                              <span className="text-[11px] text-[#0E7C5A] ml-1">·触止损</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span>待次日收盘核验</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-6 text-slate-600 min-w-[220px] leading-relaxed">
+                        {ev
+                          ? ev.lesson
+                          : `已锁定 ${entry.tradeDate} 方案快照（上证基准 ${entry.shClose.toFixed(2)}），下一交易日收盘后自动结算真实收益与回避超额。`}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="px-6 py-8 text-center text-xs text-slate-500">
+            暂无历史方案快照。当系统直连实时行情完成收盘后，将自动锁定当日执行方案并于次日收盘后诚实核验准确率。
+          </div>
+        )}
+      </section>
+
       {/* Compliance Isolation Footnote */}
       <div className="px-4 py-3 bg-slate-50 border border-slate-200/80 rounded-lg text-xs text-slate-500 leading-relaxed">
-        合规隔离说明：本页「次日交易执行方案」仅展示在网页端并作为独立私阅卡片推送到钉钉，已严格排除在抖音 8 合 1 高清竖版合成图与 200 字公开文案之外，避免触发平台违规限流。{plan.complianceNotice}
+        合规隔离说明：本页「次日交易执行方案」及历史复盘账本仅展示在网页端并作为独立私阅卡片推送到钉钉，已严格排除在抖音 8 合 1 高清竖版合成图与 200 字公开文案之外，避免触发平台违规限流。{plan.complianceNotice}
       </div>
     </div>
   );

@@ -2,6 +2,7 @@ import type {
   MarketOverviewPayload,
   SectorScore,
   TradePlanAvoidItem,
+  TradePlanHistorySummary,
   TradePlanHoldingCycle,
   TradePlanLogicPillar,
   TradePlanPayload,
@@ -25,18 +26,44 @@ function normalizeSectorKey(name: string): string {
   return String(name || '').trim().replace(/(行业|板块)$/, '');
 }
 
-function inferNextSessionHint(tradeDate: string): string {
+// Known A-share statutory market closure days (excluding normal weekends) for accurate next-session dates
+const CN_MARKET_HOLIDAYS = new Set([
+  // 2026
+  '2026-01-01', '2026-01-02',
+  '2026-02-16', '2026-02-17', '2026-02-18', '2026-02-19', '2026-02-20', '2026-02-23',
+  '2026-04-06',
+  '2026-05-01', '2026-05-04', '2026-05-05',
+  '2026-06-19',
+  '2026-09-25',
+  '2026-10-01', '2026-10-02', '2026-10-05', '2026-10-06', '2026-10-07',
+  // 2027
+  '2027-01-01',
+  '2027-02-05', '2027-02-08', '2027-02-09', '2027-02-10', '2027-02-11', '2027-02-12',
+  '2027-04-05',
+  '2027-05-03', '2027-05-04', '2027-05-05',
+  '2027-06-09',
+  '2027-09-15',
+  '2027-10-01', '2027-10-04', '2027-10-05', '2027-10-06', '2027-10-07',
+]);
+
+export function inferNextSessionHint(tradeDate: string): string {
   const m = tradeDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (!m) return '下一交易日';
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  // Skip weekend; exact statutory holidays are guarded by the scheduler
+  let guard = 0;
   do {
     d.setUTCDate(d.getUTCDate() + 1);
-  } while (d.getUTCDay() === 0 || d.getUTCDay() === 6);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const dow = ['日', '一', '二', '三', '四', '五', '六'][d.getUTCDay()];
-  return `${mm}-${dd}（周${dow}，遇节假日顺延）`;
+    guard += 1;
+    const iso = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+    const isWeekend = d.getUTCDay() === 0 || d.getUTCDay() === 6;
+    if (!isWeekend && !CN_MARKET_HOLIDAYS.has(iso)) {
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      const dow = ['日', '一', '二', '三', '四', '五', '六'][d.getUTCDay()];
+      return `${d.getUTCFullYear()}-${mm}-${dd}（周${dow}）`;
+    }
+  } while (guard < 20);
+  return '下一交易日';
 }
 
 function distributeWeights(totalPct: number, ratios: number[]): number[] {
@@ -107,45 +134,84 @@ function resolveHoldingCycle(payload: MarketOverviewPayload): TradePlanHoldingCy
 function collectSampleStocksForSector(
   sector: SectorScore,
   payload: MarketOverviewPayload,
-  isDefense = false
+  isDefense: boolean,
+  bannedStockNames: Set<string>
 ): TradePlanSampleStock[] {
   const out: TradePlanSampleStock[] = [];
   const seen = new Set<string>();
-  const bigMoneySet = new Map(
+  const bigMoneyMap = new Map(
     (payload.decisionInsights?.capitalFlowStructure?.bigMoneyStocks || []).map((s) => [s.name, s])
   );
   const lhbMap = new Map(payload.dragonTigerList.map((s) => [s.name, s]));
   const luMap = new Map(payload.limitUpPool.map((s) => [s.name, s]));
 
-  for (const f of sector.focusStocks || []) {
-    if (!f.name || seen.has(f.name)) continue;
-    // Never suggest ST / delisting-risk stocks in execution candidates
-    if (/ST|退/i.test(f.name)) continue;
-    const bm = bigMoneySet.get(f.name);
-    const lhb = lhbMap.get(f.name);
-    const lu = luMap.get(f.name);
+  const pushCandidate = (
+    name: string,
+    code: string,
+    tag: string,
+    fallbackMetric: string
+  ) => {
+    if (!name || seen.has(name) || bannedStockNames.has(name)) return;
+    // Hard filter: never suggest ST / delisting-risk / suspended names
+    if (/ST|退/i.test(name)) return;
+    const bm = bigMoneyMap.get(name);
+    const lhb = lhbMap.get(name);
+    const lu = luMap.get(name);
     const rawPct = lu?.pctChange ?? lhb?.pctChange ?? bm?.pctChange;
-    // For defensive hedge sleeves, skip sharp single-day drop or heavy outflow names
-    if (isDefense && typeof rawPct === 'number' && rawPct <= -5) continue;
-    seen.add(f.name);
+    // For defensive hedge sleeves, skip sharp drops or net heavy sell-offs
+    if (isDefense && typeof rawPct === 'number' && rawPct <= -4.5) return;
+    if (isDefense && lhb && lhb.orgNetValueWan < -3000) return;
+
+    seen.add(name);
+    const isConsecLimit = Boolean(lu && lu.continueDays >= 2) || (typeof rawPct === 'number' && rawPct >= 9.4);
+    const stockKind: TradePlanSampleStock['stockKind'] = isDefense
+      ? '防守红利'
+      : isConsecLimit
+        ? '连板分歧'
+        : '趋势中军';
+
     const notes: string[] = [];
     if (bm) notes.push(`主力+${bm.mainNetYi}亿`);
-    if (lhb && lhb.orgNetValueWan > 0) notes.push(`机构龙虎+${Math.round(lhb.orgNetValueWan / 100) / 100}亿`);
+    if (lhb && lhb.orgNetValueWan > 0) {
+      notes.push(`机构+${(lhb.orgNetValueWan / 10000).toFixed(2)}亿`);
+    }
     if (lu) notes.push(lu.continueText || `${lu.continueDays}板`);
+    if (stockKind === '连板分歧' && notes.length > 0) {
+      notes.push('禁追一字/高开');
+    }
+
     out.push({
-      code: f.thscode || lu?.thscode || lhb?.thscode || bm?.code || '',
-      name: f.name,
+      code: code || lu?.thscode || lhb?.thscode || bm?.code || '',
+      name,
       pctChange: typeof rawPct === 'number' && Number.isFinite(rawPct) ? round(rawPct, 2) : null,
-      tag: f.tag || '板块代表',
-      note: notes.length > 0 ? notes.join(' · ') : f.metric || sector.categoryLabel,
+      tag: tag || (stockKind === '连板分歧' ? '短线前排' : '趋势核心'),
+      stockKind,
+      note: notes.length > 0 ? notes.join(' · ') : fallbackMetric || sector.categoryLabel,
     });
-    if (out.length >= 3) break;
+  };
+
+  for (const f of sector.focusStocks || []) {
+    pushCandidate(f.name, f.thscode, f.tag, f.metric);
+    if (out.length >= 3) return out;
   }
+
+  // Fallback for sleeves whose THS focusStocks were filtered out (e.g., ST/drop)
+  if (out.length < 2) {
+    const secKey = normalizeSectorKey(sector.name);
+    for (const st of payload.dragonTigerList) {
+      if (st.orgNetValueWan <= 0) continue;
+      if ((st.concepts || []).some((c) => normalizeSectorKey(c).includes(secKey) || secKey.includes(normalizeSectorKey(c)))) {
+        pushCandidate(st.name, st.thscode, '机构净买', `机构+${(st.orgNetValueWan / 10000).toFixed(2)}亿`);
+      }
+      if (out.length >= 3) break;
+    }
+  }
+
   return out;
 }
 
 /**
- * Deterministic internal post-market execution plan generator.
+ * Deterministic internal post-market execution plan generator (实战审计增强版).
  * STRICTLY FOR WEB DASHBOARD & PRIVATE DINGTALK REVIEW — NEVER EMBED IN DOUYIN COMBINED POSTERS.
  */
 export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePlanPayload {
@@ -158,7 +224,11 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     payload.topBottom.indices[0];
   const avgAtr = clamp(trendRisk?.avgAtrPct ?? 1.8, 0.9, 4.5);
   const riskCapPct = posModel?.riskCapPct ?? trendRisk?.riskCapPositionPct ?? 70;
-  const centerPct = clamp(posModel?.centerPct ?? payload.topBottom.recommendedTotalPositionPct ?? 40, 10, riskCapPct);
+  const centerPct = clamp(
+    posModel?.centerPct ?? payload.topBottom.recommendedTotalPositionPct ?? 40,
+    10,
+    riskCapPct
+  );
   const totalBand = posModel?.band ?? payload.forecast.recommendedPositionPct;
   const cashPct = Math.max(0, 100 - centerPct);
 
@@ -190,11 +260,24 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
 
   const holdingCycle = resolveHoldingCycle(payload);
 
-  // Quantitative target & stop-loss anchored to real ATR volatility (strict R:R >= 1.8)
-  const maxStopLossPct = round(clamp(Math.min(trendRisk?.drawdownWarningPct ?? avgAtr * 2.2, avgAtr * 2.4), 2.5, 6.5), 1);
-  const expectedGainPct = round(clamp(maxStopLossPct * (signal === 'attack' ? 2.4 : signal === 'defense' ? 1.8 : 2.1), 5.0, 15.0), 1);
-  const rrNum = round(expectedGainPct / Math.max(0.5, maxStopLossPct), 1);
-  const portfolioRiskReward = `${rrNum.toFixed(1)} : 1`;
+  // Quantitative base stop-loss & target anchored to real ATR volatility (net of ~0.24% round-trip cost)
+  const baseStopLossPct = round(
+    clamp(Math.min(trendRisk?.drawdownWarningPct ?? avgAtr * 2.2, avgAtr * 2.4), 2.5, 6.5),
+    1
+  );
+  const baseExpectedGainPct = round(
+    clamp(baseStopLossPct * (signal === 'attack' ? 2.4 : signal === 'defense' ? 1.85 : 2.15), 5.2, 15.0),
+    1
+  );
+
+  // Pre-build banned stock names from retail traps & severe limit-break traps so picks never collide
+  const bannedStockNames = new Set<string>();
+  for (const st of di?.capitalFlowStructure?.retailInflowStocks || []) {
+    if (st.name) bannedStockNames.add(st.name);
+  }
+  for (const lb of payload.limitBreakPool || []) {
+    if (lb.drawdownFromLimitPct >= 9 && lb.name) bannedStockNames.add(lb.name);
+  }
 
   // Pick selection: exclude crowded, weak, and retail-trap sectors (normalized so 电力 == 电力行业)
   const crowdedKeySet = new Set((di?.sectorRotation?.crowdedSectors || []).map(normalizeSectorKey));
@@ -218,37 +301,43 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
       !(retailTrapKeySet.has(k) && !bigMoneySectorMap.has(k))
     );
   });
-  const rankedCore = (eligibleSectors.length >= 2 ? eligibleSectors : payload.sectors).slice(0, 8);
+  const rankedCore = (eligibleSectors.length >= 2 ? eligibleSectors : payload.sectors).slice(0, 12);
 
+  // Precision ranking: reward sustained inflow & resonance; sharply penalize one-day pulse / outflow / divergence
+  const rankScore = (s: SectorScore) => {
+    let sc = s.score;
+    const d = divMap.get(s.name);
+    const m = slopeMap.get(s.name);
+    if (d?.status === 'resonance') sc += 9;
+    if (d?.status === 'catch_up_opportunity') sc += 5;
+    if (d?.status === 'leader_divergence') sc -= 15;
+    if (m?.signal === 'accelerating') sc += 8;
+    if (m?.signal === 'steady_inflow') sc += 5;
+    if (m?.signal === 'one_day_pulse') sc -= 18;
+    if (m?.signal === 'steady_outflow') sc -= 15;
+    if (bigMoneySectorMap.has(normalizeSectorKey(s.name))) sc += 6;
+    if (weeklyMainlineText.includes(s.name)) sc += 3;
+    return sc;
+  };
+
+  const sortedCore = [...rankedCore].sort((a, b) => rankScore(b) - rankScore(a));
   const chosen: Array<{ sector: SectorScore; role: TradePlanPick['role'] }> = [];
   const usedKeys = new Set<string>();
 
-  // Slot 1: Strongest main sector (prefer resonance + accelerating inflow)
-  const corePick = [...rankedCore].sort((a, b) => {
-    const bonus = (s: SectorScore) => {
-      let sc = s.score;
-      const d = divMap.get(s.name);
-      const m = slopeMap.get(s.name);
-      if (d?.status === 'resonance') sc += 8;
-      if (d?.status === 'leader_divergence') sc -= 12;
-      if (m?.signal === 'accelerating') sc += 6;
-      if (m?.signal === 'steady_inflow') sc += 3;
-      if (bigMoneySectorMap.has(normalizeSectorKey(s.name))) sc += 5;
-      if (weeklyMainlineText.includes(s.name)) sc += 3;
-      return sc;
-    };
-    return bonus(b) - bonus(a);
-  })[0];
+  const corePick = sortedCore[0];
   if (corePick) {
     chosen.push({ sector: corePick, role: '主线核心' });
     usedKeys.add(normalizeSectorKey(corePick.name));
   }
 
-  // Slot 2: Catch-up opportunity or second clean active sector
-  const catchUpPick = rankedCore.find(
-    (s) => !usedKeys.has(normalizeSectorKey(s.name)) && divMap.get(s.name)?.status === 'catch_up_opportunity'
+  // Slot 2: Catch-up opportunity or next highest non-pulse clean sector
+  const catchUpPick = sortedCore.find(
+    (s) =>
+      !usedKeys.has(normalizeSectorKey(s.name)) &&
+      divMap.get(s.name)?.status === 'catch_up_opportunity' &&
+      slopeMap.get(s.name)?.signal !== 'steady_outflow'
   );
-  const secondPick = catchUpPick || rankedCore.find((s) => !usedKeys.has(normalizeSectorKey(s.name)));
+  const secondPick = catchUpPick || sortedCore.find((s) => !usedKeys.has(normalizeSectorKey(s.name)));
   if (secondPick) {
     chosen.push({
       sector: secondPick,
@@ -258,14 +347,15 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
   }
 
   // Slot 3: Defensive hedge when regime is choppy/defense or style ratio leans high
+  // Prefer defensive sectors that actually have clean non-ST representative stocks
   const needDefense =
     signal === 'defense' ||
     signal === 'balance' ||
-    (di?.styleRatio?.zoneKey === 'high') ||
+    di?.styleRatio?.zoneKey === 'high' ||
     (di?.institutionalFutures?.totalNetChange ?? 0) < -3000;
   if (needDefense) {
-    const defenseKeywords = /银行|电力|公用|煤炭|高股息|保险|公路|电信|石油|红利|燃气|水务|港口/;
-    const defSector = payload.sectors.find((s) => {
+    const defenseKeywords = /银行|电力|公用|煤炭|高股息|保险|公路|电信|石油|红利|燃气|水务|港口|铁路|中药|白酒/;
+    const defCandidates = payload.sectors.filter((s) => {
       const k = normalizeSectorKey(s.name);
       return (
         !usedKeys.has(k) &&
@@ -275,13 +365,21 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
         s.category !== 'risk_avoid'
       );
     });
+    // Sort defensive candidates: prefer ones with clean non-ST sample stocks + higher score
+    defCandidates.sort((a, b) => {
+      const aHas = collectSampleStocksForSector(a, payload, true, bannedStockNames).length > 0 ? 1 : 0;
+      const bHas = collectSampleStocksForSector(b, payload, true, bannedStockNames).length > 0 ? 1 : 0;
+      if (aHas !== bHas) return bHas - aHas;
+      return b.score - a.score;
+    });
+    const defSector = defCandidates[0];
     if (defSector) {
       chosen.push({ sector: defSector, role: '防守对冲' });
       usedKeys.add(normalizeSectorKey(defSector.name));
     }
   }
   if (chosen.length < 3) {
-    const third = rankedCore.find((s) => !usedKeys.has(normalizeSectorKey(s.name)));
+    const third = sortedCore.find((s) => !usedKeys.has(normalizeSectorKey(s.name)));
     if (third) {
       chosen.push({ sector: third, role: '低位补涨' });
       usedKeys.add(normalizeSectorKey(third.name));
@@ -307,10 +405,14 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     const bm = bigMoneySectorMap.get(normalizeSectorKey(s.name));
     const isDefense = item.role === '防守对冲';
     const isCatchUp = item.role === '低位补涨';
-    const stopPct = round(isDefense ? Math.max(2.5, maxStopLossPct * 0.75) : maxStopLossPct, 1);
-    const gainLow = round(isDefense ? stopPct * 1.6 : expectedGainPct * 0.75, 1);
-    const gainHigh = round(isDefense ? stopPct * 2.3 : expectedGainPct, 1);
-    const itemRr = round(((gainLow + gainHigh) / 2) / Math.max(0.5, stopPct), 1);
+    const pulseRiskFlag = slope?.signal === 'one_day_pulse' || div?.status === 'leader_divergence';
+
+    // Tighter stop & realistic gain band for defensive sleeves
+    const stopLossPct = round(isDefense ? Math.max(2.5, baseStopLossPct * 0.72) : baseStopLossPct, 1);
+    const takeProfitLowPct = round(isDefense ? stopLossPct * 1.65 : baseExpectedGainPct * 0.8, 1);
+    const takeProfitHighPct = round(isDefense ? stopLossPct * 2.4 : baseExpectedGainPct * 1.08, 1);
+    const midGain = (takeProfitLowPct + takeProfitHighPct) / 2;
+    const itemRr = round(midGain / Math.max(0.5, stopLossPct), 1);
 
     const logicTags: string[] = [];
     if (bm) logicTags.push(`主力+${bm.mainNetYi}亿`);
@@ -318,21 +420,32 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     if (div && div.status !== 'neutral') logicTags.push(div.statusLabel);
     if (weeklyMainlineText.includes(s.name)) logicTags.push('周度锁定主线');
 
+    const sampleStocks = collectSampleStocksForSector(s, payload, isDefense, bannedStockNames);
+    const hasConsecLimit = sampleStocks.some((st) => st.stockKind === '连板分歧');
+
     const suggestedStyle = isDefense
       ? '回调低吸 · 底仓持有'
-      : isCatchUp
-        ? '首板/分歧低吸 · 补涨跟随'
-        : signal === 'attack'
-          ? '均线回踩承接 · 趋势跟随'
-          : '缩量回踩 5 日线试错';
+      : pulseRiskFlag
+        ? '仅限分歧低吸 · 轻仓快进快出'
+        : hasConsecLimit
+          ? '前排分歧承接 · 禁一致性追高'
+          : isCatchUp
+            ? '首板/回踩低吸 · 补涨跟随'
+            : signal === 'attack'
+              ? '均线回踩承接 · 趋势跟随'
+              : '缩量回踩 5 日线试错';
 
     const entryCondition = isDefense
-      ? `板块绿盘回踩 10/20 日均线且不放量破位时分批配置；避免脉冲拉升当日追高。`
-      : `次日开盘承接稳健、板块跌幅可控（建议不追高超过 +4.5%），以回踩分时均线或 5 日线企稳作为介入点。`;
+      ? '板块绿盘回踩 10/20 日均线且不放量破位时分批配置；避免脉冲拉升当日追高。'
+      : pulseRiskFlag
+        ? '该方向存在「脉冲/背离」提示：严禁早盘高开追高，仅在分时回踩均价线企稳、量能维持时小仓试错，未达预期次日即走。'
+        : hasConsecLimit
+          ? '前排多为高弹性涨停股：严禁高开 >+4% 或一字板硬追，仅在次日盘中分歧换手承接稳固时低吸，或转选板块内未涨停趋势中军。'
+          : '次日开盘承接稳健（建议不追高超过 +4%），以回踩分时均线或 5 日线缩量企稳作为介入点。';
 
     const invalidCondition = isDefense
-      ? `若跌破 20 日均线且 3 日内无法收回，或市场全面转入趋势顺风进攻，减仓换回弹性主线。`
-      : `板块整体跌超 -3%、封板率跌破 65% 或代表股出现放量跌破 5 日线，暂停该方向加仓。`;
+      ? '若跌破 20 日均线且 3 日内无法收回，或市场全面转入趋势顺风进攻，减仓换回弹性主线。'
+      : '板块整体跌超 -3%、封板率跌破 65% 或代表股放量跌破 5 日线，暂停该方向加仓。';
 
     return {
       rank: idx + 1,
@@ -343,17 +456,41 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
       suggestedStyle,
       entryCondition,
       invalidCondition,
-      takeProfitPctText: `+${gainLow}% ~ +${gainHigh}%`,
-      stopLossPctText: `-${stopPct}%`,
+      takeProfitLowPct,
+      takeProfitHighPct,
+      takeProfitPctText: `+${takeProfitLowPct}% ~ +${takeProfitHighPct}%`,
+      stopLossPct,
+      stopLossPctText: `-${stopLossPct}%`,
       riskRewardRatio: `${itemRr.toFixed(1)} : 1`,
-      holdingPeriod: isDefense ? '2–6 周压舱底仓' : isCatchUp ? '2–5 个交易日' : holdingCycle.rangeDaysText,
+      holdingPeriod: isDefense
+        ? '2–6 周压舱底仓'
+        : pulseRiskFlag
+          ? '1–3 个交易日（快进快出）'
+          : isCatchUp
+            ? '2–5 个交易日'
+            : holdingCycle.rangeDaysText,
+      pulseRiskFlag,
       logicSummary:
         s.reasoning ||
         `${s.name}当前五维评分 ${s.score} 分（${s.categoryLabel}），相对强弱与承接居前。`,
       logicTags: logicTags.slice(0, 4),
-      sampleStocks: collectSampleStocksForSector(s, payload, isDefense),
+      sampleStocks,
     };
   });
+
+  // Strictly reconcile portfolio R:R as exact weight-averaged midpoint gain / weighted stop-loss
+  const totalPickW = picks.reduce((a, p) => a + p.targetWeightPct, 0) || 1;
+  const expectedGainPct = round(
+    picks.reduce((a, p) => a + p.targetWeightPct * ((p.takeProfitLowPct + p.takeProfitHighPct) / 2), 0) /
+      totalPickW,
+    1
+  );
+  const maxStopLossPct = round(
+    picks.reduce((a, p) => a + p.targetWeightPct * p.stopLossPct, 0) / totalPickW,
+    1
+  );
+  const rrNum = round(expectedGainPct / Math.max(0.5, maxStopLossPct), 1);
+  const portfolioRiskReward = `${rrNum.toFixed(1)} : 1`;
 
   // Avoid / do-not-buy list strictly disjoint from picked sectors (normalized key match)
   const avoidList: TradePlanAvoidItem[] = [];
@@ -397,9 +534,10 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     });
   }
 
+  const pickedStockNames = new Set(picks.flatMap((p) => p.sampleStocks.map((s) => s.name)));
   for (const st of di?.capitalFlowStructure?.retailInflowStocks || []) {
     if (avoidList.length >= 8) break;
-    if (avoidSeen.has(st.name)) continue;
+    if (avoidSeen.has(st.name) || pickedStockNames.has(st.name)) continue;
     avoidSeen.add(st.name);
     avoidList.push({
       name: st.name,
@@ -409,8 +547,8 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
   }
 
   for (const lb of payload.limitBreakPool || []) {
-    if (avoidList.length >= 9) break;
-    if (lb.drawdownFromLimitPct < 9 || avoidSeen.has(lb.name)) continue;
+    if (avoidList.length >= 10) break;
+    if (lb.drawdownFromLimitPct < 9 || avoidSeen.has(lb.name) || pickedStockNames.has(lb.name)) continue;
     avoidSeen.add(lb.name);
     avoidList.push({
       name: lb.name,
@@ -424,9 +562,9 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
 
   const takeProfitRules: TradePlanRuleItem[] = [
     {
-      trigger: `单笔盈利达 +${round(expectedGainPct * 0.6, 1)}% ~ +${expectedGainPct}%`,
+      trigger: `组合/单笔浮盈达 +${round(expectedGainPct * 0.72, 1)}% ~ +${round(expectedGainPct * 1.15, 1)}%`,
       action: '分两批止盈：先兑现 1/2 锁定利润，剩余仓位移动止盈至成本上方 +2% 或 5 日线。',
-      basis: `按当前平均波动率 ATR ${avgAtr.toFixed(1)}% 与盈亏比 ${portfolioRiskReward} 反推。`,
+      basis: `按各仓位权重加权中枢（平均目标 +${expectedGainPct}%、平均止损 -${maxStopLossPct}%，盈亏比 ${portfolioRiskReward}）。`,
     },
     {
       trigger: '情绪高潮分歧（封板率骤降至 65% 以下 / 炸板家数激增）',
@@ -451,9 +589,9 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
 
   const stopLossRules: TradePlanRuleItem[] = [
     {
-      trigger: `单笔硬性止损触及 -${maxStopLossPct}%`,
-      action: '收盘或盘中反抽无力无条件减/清仓，禁止向下摊平死扛。',
-      basis: `严格控制单笔亏损 ≤ 2.4×ATR（均ATR ${avgAtr.toFixed(1)}%）。`,
+      trigger: `单笔硬性止损触及 -${baseStopLossPct}%（防守仓 -${round(Math.max(2.5, baseStopLossPct * 0.72), 1)}%）`,
+      action: '次日反抽无力无条件减/清仓，禁止向下摊平死扛。',
+      basis: `按均ATR ${avgAtr.toFixed(1)}% 控制单笔风险，已预留双边约 0.24% 交易成本与滑点缓冲。`,
     },
     {
       trigger: primary
@@ -476,6 +614,12 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     },
   ];
 
+  const tPlusOneRules = [
+    'T+1 锁仓约束：当日新开个股无法当天止损，故早盘 09:30–09:50 未确认情绪承接前严禁重仓单笔梭哈。',
+    '防追高纪律：连板/涨停股只做分歧回踩低吸，严禁在一致性高开 >+4% 或一字板排板硬追。',
+    '真实成本意识：股票双边交易（印花税 0.05% + 佣金过户约 0.04% + 冲击滑点预留 0.15%）合计约 0.24%，无效频繁换手会显著侵蚀胜率。',
+  ];
+
   // 4 concise logic pillars grounded in live telemetry
   const cf = di?.capitalFlowStructure;
   const ft = di?.institutionalFutures;
@@ -484,8 +628,7 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     {
       dimension: '大盘顶底与周期',
       verdict: `${di?.trendRisk?.modeLabel ?? '震荡'} · ${di?.emotionCycle?.phaseLabel ?? '混沌'}`,
-      tone:
-        signal === 'attack' ? 'bull' : signal === 'defense' ? 'bear' : 'neutral',
+      tone: signal === 'attack' ? 'bull' : signal === 'defense' ? 'bear' : 'neutral',
       detail: `顶底风险分 ${payload.topBottom.overallRiskScore}，站上 MA20 宽基 ${di?.trendRisk?.aboveMa20Count ?? 0}/${di?.trendRisk?.totalIndices ?? 8} 个；底部成熟度 ${di?.bottomChecklist?.maturityPct ?? 0}%（${di?.bottomChecklist?.stageLabel ?? '观察中'}）。`,
     },
     {
@@ -502,23 +645,23 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
             : 'neutral',
       detail:
         cf?.dataSource === 'eastmoney_live'
-          ? `主力净 ${cf.marketTiers.mainNetYi >= 0 ? '+' : ''}${cf.marketTiers.mainNetYi}亿，散户小单 ${cf.marketTiers.smallNetYi >= 0 ? '+' : ''}${cf.marketTiers.smallNetYi}亿；${ft?.dataSource === 'fuyao_live' ? `四大期指净变化 ${ft.totalNetChange >= 0 ? '+' : ''}${ft.totalNetChange}手（${ft.biasLabel}）。` : '龙虎榜机构净 ' + cf.marketTiers.orgLhbNetYi + '亿。'}`
-          : `${di?.smartMoney?.summary || '以龙虎榜及主力资金承接作为核心验证。'}`,
+          ? `主力净 ${cf.marketTiers.mainNetYi >= 0 ? '+' : ''}${cf.marketTiers.mainNetYi}亿，散户小单 ${cf.marketTiers.smallNetYi >= 0 ? '+' : ''}${cf.marketTiers.smallNetYi}亿；${ft?.dataSource === 'fuyao_live' ? `四大期指净变化 ${ft.totalNetChange >= 0 ? '+' : ''}${ft.totalNetChange}手（${ft.biasLabel}）。` : `龙虎榜机构净 ${cf.marketTiers.orgLhbNetYi}亿。`}`
+          : di?.smartMoney?.summary || '以龙虎榜及主力资金承接作为核心验证。',
     },
     {
       dimension: '板块主线与拥挤度',
       verdict: picks.length > 0 ? `聚焦 ${picks[0].sectorName}` : '等待新主线',
-      tone: picks.length > 0 && (picks[0].sectorScore >= 70) ? 'bull' : 'neutral',
-      detail: `已剔除高位拥挤（${(di?.sectorRotation?.crowdedSectors || []).slice(0, 2).join('、') || '无'}）与散户接盘方向，优先锁定评分靠前且获资金持续承接的核心分支。`,
+      tone: picks.length > 0 && picks[0].sectorScore >= 70 && !picks[0].pulseRiskFlag ? 'bull' : 'neutral',
+      detail: `已剔除高位拥挤（${(di?.sectorRotation?.crowdedSectors || []).slice(0, 2).join('、') || '无'}）、散户接盘及 ST 风险标的，并大幅扣减脉冲一日游与龙头背离权重。`,
     },
     {
       dimension: '历史胜率与风格比',
       verdict: an?.biasLabel ?? di?.styleRatio?.predictionLabel ?? '中性观察',
-      tone:
-        an?.bias === 'bull' ? 'bull' : an?.bias === 'bear' ? 'bear' : 'neutral',
-      detail: an && an.matchCount > 0
-        ? `历史 Top${an.matchCount} 相似盘面：T+1 胜率 ${an.horizons[0].winRatePct}%、T+5 胜率 ${an.horizons[2].winRatePct}%（均 ${an.horizons[2].avgReturnPct >= 0 ? '+' : ''}${an.horizons[2].avgReturnPct}%）。${di?.styleRatio ? `成长/红利比值 ${di.styleRatio.percentileAll.toFixed(0)}% 分位。` : ''}`
-        : `参考风格比值与成交量能变化，坚持盈亏比优先（${portfolioRiskReward}）。`,
+      tone: an?.bias === 'bull' ? 'bull' : an?.bias === 'bear' ? 'bear' : 'neutral',
+      detail:
+        an && an.matchCount > 0
+          ? `历史 Top${an.matchCount} 相似盘面：T+1 胜率 ${an.horizons[0].winRatePct}%、T+5 胜率 ${an.horizons[2].winRatePct}%（均 ${an.horizons[2].avgReturnPct >= 0 ? '+' : ''}${an.horizons[2].avgReturnPct}%）。${di?.styleRatio ? `成长/红利比值 ${di.styleRatio.percentileAll.toFixed(0)}% 分位。` : ''}`
+          : `参考风格比值与成交量能变化，坚持加权盈亏比优先（${portfolioRiskReward}）。`,
     },
   ];
 
@@ -547,7 +690,7 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     tradeDate: payload.tradeDate,
     nextSessionHint: inferNextSessionHint(payload.tradeDate),
     actionStance,
-    stanceSummary: `综合建议总仓位 ${totalBand}（中枢 ${centerPct}%，现金缓冲 ${cashPct}%），严格对齐全站统一仓位口径；预计持有周期「${holdingCycle.label}」，目标盈亏比 ${portfolioRiskReward}。`,
+    stanceSummary: `综合建议总仓位 ${totalBand}（中枢 ${centerPct}%，现金缓冲 ${cashPct}%），严格对齐全站统一仓位口径；预计持有周期「${holdingCycle.label}」，加权盈亏比 ${portfolioRiskReward}（平均目标 +${expectedGainPct}% / 平均止损 -${maxStopLossPct}%）。`,
     allocation: {
       totalBand,
       centerPct,
@@ -564,6 +707,8 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
     expectedGainPct,
     maxStopLossPct,
     portfolioRiskReward,
+    executionCostsNote: 'A股股票双边参考成本约 0.24%（卖出印花税 0.05% + 双边佣金过户约 0.04% + 冲击滑点预留 0.15%），历史复盘已按真实仓位扣除该成本。',
+    tPlusOneRules,
     picks,
     avoidList,
     takeProfitRules,
@@ -580,17 +725,21 @@ export function buildTradeExecutionPlan(payload: MarketOverviewPayload): TradePl
  */
 export function buildTradePlanDingTalkMarkdown(
   plan: TradePlanPayload,
-  keyword = '收评'
+  keyword = '收评',
+  history?: TradePlanHistorySummary | null
 ): string {
   const pickLines = plan.picks.map((p) => {
     const stocks =
       p.sampleStocks.length > 0
         ? p.sampleStocks
-            .map((s) => `${s.name}${s.code ? `(${s.code.replace(/\.(SH|SZ|BJ)$/i, '')})` : ''}`)
+            .map(
+              (s) =>
+                `${s.name}${s.code ? `(${s.code.replace(/\.(SH|SZ|BJ)$/i, '')})` : ''}[${s.stockKind}]`
+            )
             .join('、')
-        : '板块前排核心';
+        : '板块内量价配合良好的非ST中军';
     return [
-      `**${p.rank}. [${p.role}] ${p.sectorName}（配 ${p.targetWeightPct}%｜评分 ${p.sectorScore}）**`,
+      `**${p.rank}. [${p.role}] ${p.sectorName}（配 ${p.targetWeightPct}%｜评分 ${p.sectorScore}${p.pulseRiskFlag ? '｜⚠防脉冲' : ''}）**`,
       `- 策略与周期：${p.suggestedStyle} ｜ 周期 **${p.holdingPeriod}**`,
       `- 代表观察：${stocks}`,
       `- 介入条件：${p.entryCondition}`,
@@ -615,11 +764,25 @@ export function buildTradePlanDingTalkMarkdown(
     .map((s) => `- **${s.openType}**：${s.execution}（${s.positionAction}）`)
     .join('\n');
 
+  const histLine =
+    history && history.evaluatedCount > 0
+      ? [
+          '',
+          '#### 六、历史执行方案复盘（真实追踪）',
+          `- 累计复盘 **${history.evaluatedCount}** 期 ｜ 选板块胜率 **${history.sectorWinRatePct ?? 0}%** ｜ 跑赢沪指胜率 **${history.beatShRatePct ?? 0}%** ｜ 回避有效性 **${history.avoidEffectiveRatePct ?? 0}%**`,
+          `- 模拟累计净收益 **${history.cumulativePlanPct >= 0 ? '+' : ''}${history.cumulativePlanPct}%** vs 沪指 **${history.cumulativeShPct >= 0 ? '+' : ''}${history.cumulativeShPct}%**（超额 **${history.excessCumulativePct >= 0 ? '+' : ''}${history.excessCumulativePct}%**，最大回撤 **${history.maxDrawdownPct}%**）`,
+        ]
+      : [
+          '',
+          '#### 六、历史执行方案复盘',
+          `- 当前已实盘归档 **${history?.totalRecorded ?? 1}** 期，将于下一交易日收盘自动结算验证准确性（零造假、只记录实盘）。`,
+        ];
+
   return [
     `### 【私阅执行卡·勿发抖音】${plan.tradeDate} ${keyword}次日决策方案`,
     `> **适用交易日**：${plan.nextSessionHint} ｜ **操作定调**：**${plan.actionStance}**`,
     `> **综合总仓位**：**${plan.allocation.totalBand}**（基准 **${plan.allocation.centerPct}%** = 底仓 ${plan.allocation.basePositionPct}% + 机动 ${plan.allocation.tacticalPct}%｜现金 ${plan.allocation.cashPct}%｜上限 ≤${plan.allocation.riskCapPct}%）`,
-    `> **持有周期**：**${plan.holdingCycle.label}**（${plan.holdingCycle.rangeDaysText}） ｜ **目标盈亏比**：**${plan.portfolioRiskReward}**（+${plan.expectedGainPct}% / -${plan.maxStopLossPct}%）`,
+    `> **持有周期**：**${plan.holdingCycle.label}**（${plan.holdingCycle.rangeDaysText}） ｜ **加权盈亏比**：**${plan.portfolioRiskReward}**（+${plan.expectedGainPct}% / -${plan.maxStopLossPct}%）`,
     '',
     '#### 一、买什么 & 配多少仓位',
     ...pickLines,
@@ -641,7 +804,9 @@ export function buildTradePlanDingTalkMarkdown(
     '',
     '#### 五、回避/不买清单（严禁接飞刀）',
     avoidLines,
+    ...histLine,
     '',
+    `> **T+1 与成本**：${plan.executionCostsNote}`,
     `> ${plan.complianceNotice}`,
   ].join('\n');
 }

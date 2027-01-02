@@ -5,6 +5,23 @@ import path from 'path';
 import fs from 'fs';
 import { createServer as createViteServer } from 'vite';
 import { getMarketOverview } from './server/fuyaoClient';
+import { getEtfQuantAnalysis } from './server/etfDataClient';
+import { getFullMarketQuantAnalysis } from './server/fullMarketDataClient';
+import { fetchQdiiPremiums } from './server/qdiiPremiumClient';
+import { loadTradePlanHistoryEntries } from './server/tradePlanHistoryStore';
+import { summarizeTradePlanHistory } from './src/lib/tradePlanReviewEngine';
+import {
+  appendLedgerFill,
+  deleteLedgerPosition,
+  loadPortfolioLedger,
+  updateLedgerSettings,
+  upsertLedgerPosition,
+} from './server/portfolioLedgerStore';
+import { evaluatePortfolioLedger } from './src/lib/portfolioEngine';
+import { computeRiskGovernance } from './src/lib/riskGovernanceEngine';
+import { buildPeriodicReview } from './src/lib/periodicReviewEngine';
+import { buildMorningAuctionDingTalkMarkdown } from './src/lib/auctionAlertBuilder';
+import type { ApiHealthCheckItem, ApiHealthSummary, EtfProfileKey } from './src/types/market';
 import { generateGeminiDeepReport } from './server/geminiAnalyzer';
 import { sendDingTalkMarkdown, sendDingTalkText, uploadChartsToDingTalkMedia } from './server/dingtalk';
 import {
@@ -311,6 +328,295 @@ async function startServer() {
       res.status(500).json({
         error: err instanceof Error ? err.message : '获取行情数据失败',
       });
+    }
+  });
+
+  // GET /api/etf/quant?refresh=1 — multi-asset low-drawdown ETF rotation signals & real 5.4yr backtests
+  app.get('/api/etf/quant', async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const payload = await getEtfQuantAnalysis(refresh);
+      if (!payload) {
+        res.status(503).json({ error: 'ETF 日线数据源暂不可用，请稍后重试。' });
+        return;
+      }
+      res.json(payload);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'ETF 量化模型计算失败',
+      });
+    }
+  });
+
+  // GET /api/stock/quant?refresh=1 — causal full-market multi-factor A-share quant signals & real friction backtests
+  app.get('/api/stock/quant', async (req, res) => {
+    try {
+      const refresh = req.query.refresh === '1';
+      const payload = await getFullMarketQuantAnalysis(refresh);
+      if (!payload) {
+        res.status(503).json({ error: '股票量化数据源暂不可用，请稍后重试。' });
+        return;
+      }
+      res.json(payload);
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '股票量化模型计算失败',
+      });
+    }
+  });
+
+  // GET /api/trade-plan/history — real persisted post-market execution plan ledger
+  app.get('/api/trade-plan/history', (_req, res) => {
+    try {
+      const entries = loadTradePlanHistoryEntries();
+      res.json(summarizeTradePlanHistory(entries));
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : '读取交易方案历史复盘失败',
+      });
+    }
+  });
+
+  // GET /api/health — real upstream dependency probe (JSON, never SPA HTML)
+  app.get('/api/health', async (_req, res) => {
+    const probe = async (key: string, name: string, fn: () => Promise<string>): Promise<ApiHealthCheckItem> => {
+      const t0 = Date.now();
+      try {
+        const detail = await fn();
+        return { key, name, ok: true, latencyMs: Date.now() - t0, detail };
+      } catch (err) {
+        return {
+          key,
+          name,
+          ok: false,
+          latencyMs: Date.now() - t0,
+          detail: err instanceof Error ? err.message : '异常',
+        };
+      }
+    };
+
+    const emHeaders = { 'User-Agent': 'Mozilla/5.0 (compatible; AGUfenxi/1.0)', Referer: 'https://quote.eastmoney.com/' };
+    const checks = await Promise.all([
+      probe('fuyao', '同花顺扶摇行情', async () => {
+        const o = await getMarketOverview(false);
+        return `${o.dataSource} · ${o.tradeDate} · 涨停${o.limitStats.limitUpCount}`;
+      }),
+      probe('eastmoney_fflow', '四维资金流(扶摇端外未开放，东财补充)', async () => {
+        const r = await fetch(
+          'https://push2.eastmoney.com/api/qt/clist/get?pn=1&pz=2&po=1&np=1&fltt=2&invt=2&fs=i:1.000001,i:0.399001&fields=f12,f62',
+          { headers: emHeaders, signal: AbortSignal.timeout(5000) }
+        );
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const j = (await r.json()) as { data?: { diff?: any[] } };
+        if (!j?.data?.diff?.length) throw new Error('empty diff');
+        return `返回 ${j.data.diff.length} 指数资金流`;
+      }),
+      probe('fuyao_fund_nav', '同花顺扶摇QDII净值', async () => {
+        const items = await fetchQdiiPremiums({ '513100.SH': 0, '513500.SH': 0, '513520.SH': 0 }, false);
+        const nas = items.find((q) => q.code === '513100.SH');
+        if (!nas) throw new Error('QDII 净值暂不可用');
+        const src = nas.source === 'fuyao_live' ? '扶摇直连' : '东财兜底';
+        return `${src} · 513100 净值 ${nas.nav} (${nas.navDate}) · 溢价 ${nas.premiumPct >= 0 ? '+' : ''}${nas.premiumPct}%`;
+      }),
+      probe('fuyao_fund_hist', 'ETF量化引擎(扶摇近5年+底座)', async () => {
+        const e = await getEtfQuantAnalysis(false);
+        if (!e) throw new Error('ETF数据暂不可用');
+        return `${e.dataSource} · ${e.universeCount}只 · ${e.tradeDate}`;
+      }),
+      probe('stock_quant', '股票量化引擎(全市场多因子+国债防线)', async () => {
+        const s = await getFullMarketQuantAnalysis(false);
+        if (!s) throw new Error('股票数据暂不可用');
+        return `${s.dataSource} · ${s.liveUniverseCount || s.stockUniverseCount}实时/${s.stockUniverseCount}回测 · ${s.tradeDate}`;
+      }),
+      probe('dingtalk', '钉钉机器人配置', async () => {
+        const c = getEffectiveDingTalkCredentials();
+        if (!c.webhookUrl) throw new Error('未配置 Webhook');
+        return `已配置（关键词：${c.keyword || '默认'}）`;
+      }),
+    ]);
+
+    const okCount = checks.filter((c) => c.ok).length;
+    const summary: ApiHealthSummary = {
+      checkedAt: new Date().toISOString(),
+      allOk: okCount === checks.length,
+      okCount,
+      totalCount: checks.length,
+      checks,
+    };
+    res.json(summary);
+  });
+
+  // GET /api/push/logs
+  app.get('/api/push/logs', (_req, res) => {
+    res.json({ pushLogs: loadPushLogs() });
+  });
+
+  // Helper to assemble live portfolio + governance + periodic review bundle
+  const buildPortfolioBundle = async (profileParam?: string) => {
+    const ledger = loadPortfolioLedger();
+    const [market, etf] = await Promise.all([
+      getMarketOverview(false).catch(() => null),
+      getEtfQuantAnalysis(false).catch(() => null),
+    ]);
+    const pKey: EtfProfileKey =
+      profileParam === 'allweather' || profileParam === 'balanced' || profileParam === 'growth'
+        ? profileParam
+        : etf?.defaultProfile || 'balanced';
+    const strategy = etf ? etf.profiles[pKey] : null;
+    const preVal = evaluatePortfolioLedger({ ledger, strategy, trailingStopPct: 9 });
+    const governance = computeRiskGovernance({
+      market,
+      etfStrategy: strategy,
+      monthlyDrawdownPct: preVal.monthlyDrawdownPct,
+    });
+    const valuation = evaluatePortfolioLedger({
+      ledger,
+      strategy,
+      trailingStopPct: 9,
+      exposureCapPct: governance.unifiedMaxExposurePct,
+    });
+    const review = buildPeriodicReview({
+      entries: loadTradePlanHistoryEntries(),
+      etfStrategy: strategy,
+    });
+    const auctionMarkdown = buildMorningAuctionDingTalkMarkdown({
+      tradeDate: market?.tradeDate || etf?.tradeDate || getBeijingParts().dateStr,
+      keyword: getEffectiveDingTalkCredentials().keyword || '收评',
+      etf,
+      portfolio: valuation,
+      governance,
+    });
+    return { ledger, profileKey: pKey, valuation, governance, review, auctionMarkdown };
+  };
+
+  // GET /api/portfolio/ledger
+  app.get('/api/portfolio/ledger', async (req, res) => {
+    try {
+      const profile = typeof req.query.profile === 'string' ? req.query.profile : undefined;
+      res.json(await buildPortfolioBundle(profile));
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '读取实盘账本失败' });
+    }
+  });
+
+  // PUT /api/portfolio/ledger — update capital / monthStartEquity
+  app.put('/api/portfolio/ledger', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const totalCapital = body.totalCapital !== undefined ? Number(body.totalCapital) : undefined;
+      const monthStartEquity = body.monthStartEquity !== undefined ? Number(body.monthStartEquity) : undefined;
+      updateLedgerSettings({ totalCapital, monthStartEquity });
+      res.json(await buildPortfolioBundle(typeof body.profile === 'string' ? body.profile : undefined));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '更新账本资金失败' });
+    }
+  });
+
+  // POST /api/portfolio/ledger/positions — upsert real position
+  app.post('/api/portfolio/ledger/positions', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const code = String(b.code || '').trim().toUpperCase();
+      if (!code || code.length < 6) {
+        res.status(400).json({ error: '请输入有效证券代码（如 518880.SH）' });
+        return;
+      }
+      const shares = Number(b.shares);
+      const costPrice = Number(b.costPrice);
+      if (!Number.isFinite(shares) || shares < 0 || !Number.isFinite(costPrice) || costPrice <= 0) {
+        res.status(400).json({ error: '持仓股数与成本价必须为有效数字' });
+        return;
+      }
+      upsertLedgerPosition({
+        code,
+        name: String(b.name || code),
+        assetType: b.assetType === 'stock' ? 'stock' : 'etf',
+        shares,
+        costPrice,
+        lastPrice: Number(b.lastPrice) > 0 ? Number(b.lastPrice) : costPrice,
+        peakPrice: Number(b.peakPrice) > 0 ? Number(b.peakPrice) : costPrice,
+        entryDate: String(b.entryDate || getBeijingParts().dateStr),
+        note: typeof b.note === 'string' ? b.note.slice(0, 80) : undefined,
+      });
+      res.json(await buildPortfolioBundle(typeof b.profile === 'string' ? b.profile : undefined));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '保存持仓失败' });
+    }
+  });
+
+  // DELETE /api/portfolio/ledger/positions/:code
+  app.delete('/api/portfolio/ledger/positions/:code', async (req, res) => {
+    try {
+      deleteLedgerPosition(req.params.code);
+      res.json(await buildPortfolioBundle(typeof req.query.profile === 'string' ? req.query.profile : undefined));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '删除持仓失败' });
+    }
+  });
+
+  // POST /api/portfolio/ledger/fills — record actual fill price vs planned open price
+  app.post('/api/portfolio/ledger/fills', async (req, res) => {
+    try {
+      const b = req.body || {};
+      const code = String(b.code || '').trim().toUpperCase();
+      const shares = Number(b.shares);
+      const plannedPrice = Number(b.plannedPrice);
+      const actualPrice = Number(b.actualPrice);
+      if (!code || !Number.isFinite(shares) || shares <= 0 || plannedPrice <= 0 || actualPrice <= 0) {
+        res.status(400).json({ error: '成交记录字段不完整' });
+        return;
+      }
+      appendLedgerFill({
+        date: /^\d{4}-\d{2}-\d{2}$/.test(String(b.date || '')) ? String(b.date) : getBeijingParts().dateStr,
+        code,
+        name: String(b.name || code),
+        side: b.side === 'sell' ? 'sell' : 'buy',
+        shares: Math.round(shares),
+        plannedPrice,
+        actualPrice,
+        feeYuan: Number.isFinite(Number(b.feeYuan)) ? Math.max(0, Number(b.feeYuan)) : 0,
+        note: typeof b.note === 'string' ? b.note.slice(0, 80) : undefined,
+      });
+      res.json(await buildPortfolioBundle(typeof b.profile === 'string' ? b.profile : undefined));
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : '记录成交失败' });
+    }
+  });
+
+  // POST /api/dingtalk/push-auction — send private 09:25 morning auction alert (never Douyin)
+  app.post('/api/dingtalk/push-auction', async (req, res) => {
+    try {
+      const stored = getEffectiveDingTalkCredentials();
+      const webhookUrl = stored.webhookUrl;
+      if (!webhookUrl) {
+        res.status(400).json({ error: '尚未配置钉钉机器人 Webhook 地址，请先在「定时与钉钉」中保存。' });
+        return;
+      }
+      const profile = typeof req.body?.profile === 'string' ? req.body.profile : undefined;
+      const bundle = await buildPortfolioBundle(profile);
+      const title = `【早盘09:25竞价预案】${getBeijingParts().dateStr} ${stored.keyword || '收评'}`;
+      const result = await sendDingTalkMarkdown({
+        webhookUrl,
+        keyword: stored.keyword || '收评',
+        title,
+        markdown: bundle.auctionMarkdown,
+      });
+      const logs = appendPushLog({
+        id: `push-auction-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        tradeDate: getBeijingParts().dateStr,
+        status: result.ok ? 'success' : 'error',
+        message: result.message,
+        reportTitle: title,
+        trigger: 'manual',
+      });
+      if (!result.ok) {
+        res.status(400).json({ error: result.message, pushLogs: logs });
+        return;
+      }
+      res.json({ ok: true, message: result.message, pushLogs: logs, auctionMarkdown: bundle.auctionMarkdown });
+    } catch (err) {
+      res.status(500).json({ error: err instanceof Error ? err.message : '推送早盘竞价预案失败' });
     }
   });
 
